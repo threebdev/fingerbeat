@@ -1,0 +1,5 @@
+Package {
+    name: "hr"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["hr_*"] }
+}

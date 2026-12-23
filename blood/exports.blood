@@ -1,0 +1,48 @@
+namespace hr
+
+// The thin door between JavaScript and Blood. JS hands over plain number arrays;
+// everything that decides anything happens in Blood.
+
+priv fn write_out(r: Reading, used_green: bool, mut wave: [f64], mut beats: [f64], mut stats: [f64]) -> i32 {
+    let nw = std.num.min(wave.len(), r.wave.len())
+    for i in 0..nw {
+        wave[i] = r.wave[i]
+    }
+    let nb = std.num.min(beats.len(), r.beats.len())
+    for i in 0..nb {
+        beats[i] = r.beats[i]
+    }
+    let vals = [r.bpm, r.quality, r.ac_bpm, if r.motion { 1.0 } else { 0.0 }, nb.to_f64(), r.t0, r.fs, if used_green { 1.0 } else { 0.0 }]
+    for i in 0..std.num.min(stats.len(), vals.len()) {
+        stats[i] = vals[i]
+    }
+    nw.to_i32()
+}
+
+/// One signal (for example MAX30102 IR counts) -> stats, wave and beat times.
+/// stats: [bpm, quality, ac_bpm, motion, n_beats, t0, fs, used_green]. Returns wave length.
+@export("hr_analyze") pub fn hr_analyze(times: [f64], values: [f64], mut wave: [f64], mut beats: [f64], mut stats: [f64]) -> i32 {
+    let r = estimate(times, values)
+    write_out(r, false, mut wave, mut beats, mut stats)
+}
+
+/// Camera: red and green averages per frame; Blood picks the better channel.
+@export("hr_analyze_rg") pub fn hr_analyze_rg(times: [f64], red: [f64], green: [f64], mut wave: [f64], mut beats: [f64], mut stats: [f64]) -> i32 {
+    let (r, g) = estimate_rg(times, red, green)
+    write_out(r, g, mut wave, mut beats, mut stats)
+}
+
+/// Raw RGBA pixels of one small frame -> [red, green, blue, red_spread, finger].
+@export("hr_frame") pub fn hr_frame(rgba: [u8], mut out: [f64]) -> i32 {
+    let f = frame_stats(rgba)
+    let vals = [f.red, f.green, f.blue, f.red_spread, if f.finger { 1.0 } else { 0.0 }]
+    for i in 0..std.num.min(out.len(), vals.len()) {
+        out[i] = vals[i]
+    }
+    if f.finger { 1 } else { 0 }
+}
+
+/// The number to put on screen from the recent readings (see `settle`).
+@export("hr_settle") pub fn hr_settle(times: [f64], bpms: [f64], quals: [f64], now: f64) -> f64 {
+    settle(times, bpms, quals, now, 0.4)
+}

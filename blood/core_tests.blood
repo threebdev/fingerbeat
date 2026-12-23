@@ -1,0 +1,98 @@
+namespace hr
+
+/// A made-up fingertip signal: bright base, slow drift, darker dip each beat.
+priv fn fake_ppg(bpm: f64, seconds: f64, fps: f64, mut times: Vec<f64>, mut values: Vec<f64>) {
+    let n = (seconds * fps).to_u64()
+    for i in 0..n {
+        // Uneven frame times, like a phone camera.
+        let jitter = if i % 3 == 0 { 0.004 } else { -0.002 }
+        let t = i.to_f64() / fps + jitter
+        let ph = std.f64.rem_euclid(t * bpm / 60.0, 1.0)
+        // Sharp upstroke then slower fall, plus a small second bump.
+        let pulse = std.f64.exp(-(ph - 0.15) * (ph - 0.15) / 0.006) + 0.3 * std.f64.exp(-(ph - 0.45) * (ph - 0.45) / 0.01)
+        times.push(t)
+        values.push(200.0 + 5.0 * std.f64.sin(t * 0.4) - 2.0 * pulse)
+    }
+}
+
+test "resample keeps a straight line straight" {
+    let r = resample([0.0, 1.0, 2.0], [0.0, 10.0, 20.0], 4.0)
+    assert r.len() == 9
+    assert std.f64.abs(r[5] - 12.5) < 1e-9
+}
+
+test "median of an even list" {
+    assert median([4.0, 1.0, 3.0, 2.0]) == 2.5
+}
+
+test "finds 72 bpm in a clean made-up pulse" {
+    let t: Vec<f64> = []
+    let v: Vec<f64> = []
+    fake_ppg(72.0, 12.0, 30.0, mut t, mut v)
+    let r = estimate(t.view_of(), v.view_of())
+    assert std.f64.abs(r.bpm - 72.0) < 2.0
+    assert r.quality > 0.6
+    assert !r.motion
+}
+
+test "finds 48 and 150 bpm" {
+    for want in [48.0f64, 150.0] {
+        let t: Vec<f64> = []
+        let v: Vec<f64> = []
+        fake_ppg(want, 12.0, 30.0, mut t, mut v)
+        let r = estimate(t.view_of(), v.view_of())
+        assert std.f64.abs(r.bpm - want) < 3.0
+    }
+}
+
+test "flat light gives no rate" {
+    let t: Vec<f64> = []
+    let v: Vec<f64> = []
+    for i in 0..300 {
+        t.push(i.to_f64() / 30.0)
+        v.push(120.0)
+    }
+    let r = estimate(t.view_of(), v.view_of())
+    assert r.bpm == 0.0 || r.quality < 0.3
+}
+
+test "too short gives nothing" {
+    let r = estimate([0.0, 0.1], [1.0, 2.0])
+    assert r.bpm == 0.0
+}
+
+test "a dark red even frame is a finger, a grey one is not" {
+    let px: Vec<u8> = []
+    for i in 0..100 {
+        px.push(180 + (i % 5).to_u8())
+        px.push(30)
+        px.push(20)
+        px.push(255)
+    }
+    assert frame_stats(px.view_of()).finger
+    let grey: Vec<u8> = []
+    for _i in 0..100 {
+        grey.push(120)
+        grey.push(120)
+        grey.push(120)
+        grey.push(255)
+    }
+    assert !frame_stats(grey.view_of()).finger
+}
+
+test "a dim red fingertip without the flash still counts, a dark room does not" {
+    let dim: Vec<u8> = []
+    let dark: Vec<u8> = []
+    for _i in 0..100 {
+        dim.push(32)
+        dim.push(8)
+        dim.push(6)
+        dim.push(255)
+        dark.push(6)
+        dark.push(5)
+        dark.push(5)
+        dark.push(255)
+    }
+    assert frame_stats(dim.view_of()).finger
+    assert !frame_stats(dark.view_of()).finger
+}

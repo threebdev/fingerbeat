@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heart rate in Blood</title>
+<meta name="description" content="Put your fingertip on your phone camera and watch your pulse. The beat finding is written in Blood, an early pre-alpha language, compiled to WebAssembly. Not for medical use.">
+<meta property="og:title" content="Your pulse, read by Blood">
+<meta property="og:description" content="Fingertip on the phone camera, flash on: live heart rate and pulse wave, with the maths in the Blood language. Not for medical use.">
+<meta name="theme-color" content="#d8211c">
+<meta name="claude:search" content="A phone web page that reads your pulse from a fingertip held over the camera with the flash on. It shows a large beats-per-minute number, a beating heart and a live pulse wave. The beat finding runs in WebAssembly compiled from the Blood programming language. A fingertip pulse meter, a camera heart rate monitor, a PPG demo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@700;800&family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#120d0b);--ink:light-dark(#141010,#f6efec);--soft:light-dark(#6d6260,#b3a6a2);--red:light-dark(#d8211c,#ff4a1c);--panel:light-dark(#f4efed,#1d1613);--line:light-dark(#e2d9d6,#2e2420)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+main{max-width:1240px;margin:0 auto;padding:16px}
+header{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;justify-content:space-between}
+h1{font:800 clamp(32px,7vw,52px)/1.05 "Sofia Sans Condensed",sans-serif;margin:8px 0 0}
+.warn{font-size:14px;color:var(--soft);margin:0}
+.warn b{color:var(--red)}
+.stage{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:16px}
+@media(min-width:860px){.stage{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}}
+.meter{background:var(--red);color:#fff;border-radius:20px;padding:20px;display:flex;flex-direction:column;justify-content:space-between;min-height:300px;position:relative;overflow:hidden}
+.meter .row{display:flex;align-items:center;gap:16px}
+#heart{width:clamp(72px,16vw,112px);height:auto;flex:none;transform-origin:50% 55%;transition:transform .12s ease-out}
+#heart.beat{transform:scale(1.18)}
+#bpm{font:800 clamp(96px,24vw,168px)/0.9 "Sofia Sans Condensed",sans-serif;letter-spacing:-2px;font-variant-numeric:tabular-nums}
+.unit{font:700 22px/1 "Sofia Sans Condensed",sans-serif;opacity:.9}
+#status{font-size:18px;font-weight:600;margin:8px 0 0;min-height:2.8em}
+.bar{height:8px;border-radius:4px;background:rgba(255,255,255,.28);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:#fff;transition:width .3s}
+.barlabel{font-size:13px;opacity:.9;margin-top:6px;display:flex;justify-content:space-between}
+.wavebox{background:var(--panel);border-radius:20px;padding:12px;display:flex;flex-direction:column;min-height:230px}
+canvas#wave{width:100%;flex:1;min-height:170px;display:block}
+.wavecap{font-size:13px;color:var(--soft);display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
+.controls{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0 12px}
+button{font:600 16px/1 "Instrument Sans",sans-serif;min-height:48px;padding:0 20px;border-radius:24px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+button.main{background:var(--ink);color:var(--bg)}
+button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+button[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
+.how{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:24px}
+@media(min-width:760px){.how{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.how div{border-top:3px solid var(--line);padding-top:10px}
+.how div.blood{border-color:var(--red)}
+.how h2{font:700 22px/1.1 "Sofia Sans Condensed",sans-serif;margin:0 0 6px}
+.how p{margin:0;color:var(--soft);font-size:15px}
+.tests{margin-top:24px}
+.tests h2{font:800 30px/1.05 "Sofia Sans Condensed",sans-serif;margin:0 0 8px}
+.tests .rows{display:grid;gap:8px}
+.tests .r{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr);gap:10px;align-items:center;font-size:15px}
+.tests .r span:last-child{display:flex;align-items:center;gap:8px}
+.tests .r i{display:block;height:14px;background:var(--red);border-radius:3px}
+details{margin-top:24px;border-top:1px solid var(--line);padding-top:12px}
+summary{font-weight:600;cursor:pointer;min-height:44px;display:flex;align-items:center}
+pre{background:var(--panel);padding:12px;border-radius:12px;font-size:13px;line-height:1.45;max-height:70vh}
+footer{margin:24px 0 8px;font-size:13px;color:var(--soft)}
+footer a{color:inherit}
+body.lamp{background:#fff;color:#141010;--bg:#fff;--ink:#141010;--soft:#6d6260;--panel:#f4efed;--line:#e2d9d6}
+body.lamp .how,body.lamp .tests,body.lamp details{opacity:.35}
+video{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+@media(prefers-reduced-motion:reduce){#heart{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Your pulse, read by Blood</h1>
+  <p class="warn"><b>Not for medical use.</b> A show-and-tell demo for adults.</p>
+</header>
+
+<div class="controls">
+  <button id="start" class="main">Start with back camera</button>
+  <button id="front">Use front camera</button>
+  <button id="stop">Stop</button>
+  <button id="tick" aria-pressed="true">Beat sound</button>
+</div>
+
+<section class="stage" id="stage">
+  <div class="meter" aria-live="polite">
+    <div class="row">
+      <svg id="heart" viewBox="0 0 100 92" aria-hidden="true"><path fill="#fff" d="M50 90 C 10 60 0 42 0 26 C 0 11 12 0 26 0 C 37 0 45 6 50 15 C 55 6 63 0 74 0 C 88 0 100 11 100 26 C 100 42 90 60 50 90 Z"/></svg>
+      <div><span id="bpm">--</span> <span class="unit">BPM</span></div>
+    </div>
+    <p id="status">Tap Start, then rest your fingertip lightly over the camera.</p>
+    <div>
+      <div class="bar"><i id="qbar"></i></div>
+      <div class="barlabel"><span>Signal strength</span></div>
+    </div>
+  </div>
+  <div class="wavebox">
+    <canvas id="wave" aria-label="Live pulse wave"></canvas>
+    <div class="wavecap"><span>Your pulse wave, last 6 seconds. Each dot is a beat Blood found.</span></div>
+  </div>
+</section>
+
+
+
+
+
+<section class="how">
+  <div class="blood"><h2>Blood does the thinking</h2><p>Reads raw camera pixels, picks red or green light, evens out the frame timing, filters to the heartbeat band, finds the beat period, marks each beat, ignores movement, scores the signal and settles the number you see.</p></div>
+  <div><h2>JavaScript only carries</h2><p>Opens the camera and flash, copies each tiny 40 × 30 frame into Blood's memory, and draws what Blood returns. No server: everything stays on the phone.</p></div>
+  <div><h2>One clean core</h2><p>The beat finder takes any light samples with timestamps, so the same Blood code can later read a finger-clip sensor such as the MAX30102.</p></div>
+</section>
+
+<section class="tests">
+  <h2>How close it got in tests</h2>
+  <p class="warn">Tested on recorded data: fingertip videos from the public MTHS set (iPhone, flash on), a 5-minute finger sensor recording with ECG, and made-up pulses.</p>
+  <div class="rows" id="testrows"></div>
+</section>
+
+<details>
+  <summary>See the Blood code that finds the beats</summary>
+  <pre><code id="src">namespace hr
+
+/// What the beat finder reports for one window of samples.
+pub struct Reading {
+    /// Heart rate from the median gap between beats, or 0 when unsure.
+    pub bpm: f64
+    /// 0 to 1: how regular and pulse-like the window looks.
+    pub quality: f64
+    /// Heart rate from the autocorrelation peak (a cross-check).
+    pub ac_bpm: f64
+    /// True when a spike much larger than the pulse suggests movement.
+    pub motion: bool
+    /// Beat times, in the same clock as the input times (seconds).
+    pub beats: Vec&lt;f64&gt;
+    /// Cleaned pulse wave on an even grid, peaks pointing up.
+    pub wave: Vec&lt;f64&gt;
+    /// Time of `wave[0]` and the grid rate.
+    pub t0: f64
+    pub fs: f64
+}
+
+/// Resample (time, value) pairs onto an even grid at `fs` Hz by linear interpolation.
+pub fn resample(times: [f64], values: [f64], fs: f64) -&gt; Vec&lt;f64&gt; {
+    let out: Vec&lt;f64&gt; = []
+    let n = std.num.min(times.len(), values.len())
+    if n &lt; 2 { return out }
+    let t0 = times[0]
+    let span = times[n - 1] - t0
+    if span &lt;= 0.0 { return out }
+    let m = (span * fs).floor().to_u64() + 1
+    let j: u64 = 0
+    for k in 0..m {
+        let t = t0 + k.to_f64() / fs
+        while j + 2 &lt; n &amp;&amp; times[j + 1] &lt; t {
+            j += 1
+        }
+        let ta = times[j]
+        let tb = times[j + 1]
+        let va = values[j]
+        let vb = values[j + 1]
+        let v = if tb &gt; ta { va + (vb - va) * std.f64.clamp((t - ta) / (tb - ta), 0.0, 1.0) } else { va }
+        out.push(v)
+    }
+    out
+}
+
+/// One second-order filter section (RBJ biquad), normalised so a0 = 1.
+@derive(Copy)
+pub struct Biquad {
+    b0: f64
+    b1: f64
+    b2: f64
+    a1: f64
+    a2: f64
+}
+
+/// Butterworth (Q = 1/sqrt 2) low-pass or high-pass section at `fc` Hz.
+pub fn Biquad.butter(fc: f64, fs: f64, high: bool) -&gt; Biquad {
+    let w0 = std.f64.TAU * fc / fs
+    let (s, c) = std.f64.sin_cos(w0)
+    let alpha = s / std.f64.sqrt(2.0)
+    let a0 = 1.0 + alpha
+    if high {
+        Biquad { b0: (1.0 + c) / 2.0 / a0, b1: -(1.0 + c) / a0, b2: (1.0 + c) / 2.0 / a0, a1: -2.0 * c / a0, a2: (1.0 - alpha) / a0 }
+    } else {
+        Biquad { b0: (1.0 - c) / 2.0 / a0, b1: (1.0 - c) / a0, b2: (1.0 - c) / 2.0 / a0, a1: -2.0 * c / a0, a2: (1.0 - alpha) / a0 }
+    }
+}
+
+/// Run one section over `x` in place, front to back.
+pub fn Biquad.run(f: Biquad, mut x: Vec&lt;f64&gt;) {
+    let x1: f64 = 0.0
+    let x2: f64 = 0.0
+    let y1: f64 = 0.0
+    let y2: f64 = 0.0
+    for v in mut x {
+        let xi = v
+        let yi = f.b0 * xi + f.b1 * x1 + f.b2 * x2 - f.a1 * y1 - f.a2 * y2
+        x2 = x1
+        x1 = xi
+        y2 = y1
+        y1 = yi
+        v = yi
+    }
+}
+
+priv fn reverse(mut x: Vec&lt;f64&gt;) {
+    let n = x.len()
+    for i in 0..n / 2 {
+        let a = x[i]
+        x[i] = x[n - 1 - i]
+        x[n - 1 - i] = a
+    }
+}
+
+/// Band-pass `lo`..`hi` Hz, run forwards and backwards so beats keep their timing.
+/// The ends are padded with a mirror image to tame start-up ringing.
+pub fn bandpass(x: [f64], fs: f64, lo: f64, hi: f64) -&gt; Vec&lt;f64&gt; {
+    let n = x.len()
+    let out: Vec&lt;f64&gt; = []
+    if n &lt; 4 { return out }
+    let pad = std.num.min((fs * 2.0).to_u64(), n - 1)
+    let mean: f64 = 0.0
+    for v in x {
+        mean += v
+    }
+    mean = mean / n.to_f64()
+    let y: Vec&lt;f64&gt; = Vec.with_capacity(n + 2 * pad)
+    for k in 0..pad {
+        y.push(2.0 * x[0] - x[pad - k] - mean)
+    }
+    for v in x {
+        y.push(v - mean)
+    }
+    for k in 0..pad {
+        y.push(2.0 * x[n - 1] - x[n - 2 - k] - mean)
+    }
+    let h = Biquad.butter(lo, fs, true)
+    let l = Biquad.butter(hi, fs, false)
+    for _pass in 0..2 {
+        h.run(mut y)
+        l.run(mut y)
+        reverse(mut y)
+    }
+    for i in 0..n {
+        out.push(y[pad + i])
+    }
+    out
+}
+
+/// Sort a small list in place (insertion sort).
+pub fn sort_f64(mut v: Vec&lt;f64&gt;) {
+    for i in 1..v.len() {
+        let key = v[i]
+        let j = i
+        while j &gt; 0 &amp;&amp; v[j - 1] &gt; key {
+            v[j] = v[j - 1]
+            j -= 1
+        }
+        v[j] = key
+    }
+}
+
+/// Value below which a fraction `p` of the list falls (nearest rank).
+pub fn percentile(v: [f64], p: f64) -&gt; f64 {
+    if v.len() == 0 { return 0.0 }
+    let s: Vec&lt;f64&gt; = []
+    for x in v {
+        s.push(x)
+    }
+    sort_f64(mut s)
+    let k = std.num.min((p * (s.len() - 1).to_f64()).round().to_u64(), s.len() - 1)
+    s[k]
+}
+
+pub fn median(v: [f64]) -&gt; f64 {
+    if v.len() == 0 { return 0.0 }
+    let s: Vec&lt;f64&gt; = []
+    for x in v {
+        s.push(x)
+    }
+    sort_f64(mut s)
+    let n = s.len()
+    if n % 2 == 1 { s[n / 2] } else { (s[n / 2 - 1] + s[n / 2]) / 2.0 }
+}
+
+/// Best period (in samples) from the normalised autocorrelation between
+/// `min_lag` and `max_lag`, and its strength (0..1).
+pub fn autocorr_period(x: [f64], min_lag: u64, max_lag: u64) -&gt; (f64, f64) {
+    let n = x.len()
+    let e0: f64 = 0.0
+    for v in x {
+        e0 += v * v
+    }
+    if e0 &lt;= 0.0 || n &lt;= max_lag + 2 { return (0.0, 0.0) }
+    let ac: Vec&lt;f64&gt; = []
+    for lag in 0..max_lag + 2 {
+        let s: f64 = 0.0
+        for i in 0..n - lag {
+            s += x[i] * x[i + lag]
+        }
+        // Unbiased so long lags are not penalised.
+        ac.push(s / e0 * n.to_f64() / (n - lag).to_f64())
+    }
+    // Pick the first strong local peak, to prefer the true period over its multiples.
+    let best_lag: u64 = 0
+    let best: f64 = 0.0
+    for lag in min_lag..max_lag + 1 {
+        let v = ac[lag]
+        if v &gt; ac[lag - 1] &amp;&amp; v &gt;= ac[lag + 1] &amp;&amp; v &gt; best {
+            best = v
+            best_lag = lag
+        }
+    }
+    if best_lag == 0 { return (0.0, 0.0) }
+    // The strongest peak may sit at two, three or four periods. A clear positive
+    // peak near a fraction of it means the real period is that fraction.
+    let base = best_lag
+    let base_v = best
+    for k in [4u64, 3, 2] {
+        let want = base / k
+        if want + 1 &lt; min_lag { continue }
+        let hl: u64 = 0
+        let hv: f64 = 0.0
+        let from = std.num.max(want, min_lag + 2) - 2
+        for lag in from..want + 3 {
+            if lag &gt;= min_lag &amp;&amp; lag &gt;= 1 &amp;&amp; lag &lt; max_lag &amp;&amp; ac[lag] &gt; ac[lag - 1] &amp;&amp; ac[lag] &gt;= ac[lag + 1] &amp;&amp; ac[lag] &gt; hv {
+                hv = ac[lag]
+                hl = lag
+            }
+        }
+        if hl &gt; 0 &amp;&amp; hv &gt; 0.45 * base_v &amp;&amp; hv &gt; 0.15 {
+            best = hv
+            best_lag = hl
+            break
+        }
+    }
+    // Refine with a parabola through the peak.
+    let a = ac[best_lag - 1]
+    let b = ac[best_lag]
+    let c = ac[best_lag + 1]
+    let d = a - 2.0 * b + c
+    let off = if d &lt; 0.0 { std.f64.clamp(0.5 * (a - c) / d, -0.5, 0.5) } else { 0.0 }
+    (best_lag.to_f64() + off, std.f64.clamp(best, 0.0, 1.0))
+}
+
+/// Find beats in a light signal (more blood = less light, as with a finger on a
+/// camera or a MAX30102). `times` in seconds, any rate; returns a `Reading`.
+pub fn estimate(times: [f64], values: [f64]) -&gt; Reading {
+    let fs = 30.0
+    let empty = Reading { bpm: 0.0, quality: 0.0, ac_bpm: 0.0, motion: false, beats: [], wave: [], t0: 0.0, fs }
+    let n_in = std.num.min(times.len(), values.len())
+    if n_in &lt; 2 { return empty }
+    let t0 = times[0]
+    let raw = resample(times, values, fs)
+    let n = raw.len()
+    if n.to_f64() &lt; fs * 3.0 { return Reading { t0, ..empty } }
+    let bp = bandpass(raw.view_of(), fs, 0.7, 3.5)
+    // Flip so the pulse (darker) points up.
+    let s: Vec&lt;f64&gt; = []
+    for v in bp {
+        s.push(-v)
+    }
+    // Movement: blank out swings far larger than the usual pulse (finger shifted,
+    // phone bumped), plus a little either side, so they don&#x27;t fake beats.
+    let mags: Vec&lt;f64&gt; = []
+    for v in s {
+        mags.push(std.f64.abs(v))
+    }
+    // The usual beat height: the tallest point in each 2-second block (at 40 bpm
+    // or more every block holds a beat), then the median of those, so one bump
+    // can&#x27;t move it.
+    let block = (fs * 2.0).to_u64()
+    let tops: Vec&lt;f64&gt; = []
+    let b0: u64 = 0
+    while b0 + block / 2 &lt; n {
+        let m: f64 = 0.0
+        for i in b0..std.num.min(b0 + block, n) {
+            m = std.f64.max(m, s[i])
+        }
+        tops.push(m)
+        b0 += block
+    }
+    let usual = median(tops.view_of())
+    let margin = (fs * 0.4).to_u64()
+    let bad_count: Vec&lt;u64&gt; = [0]
+    let bad_at: Vec&lt;bool&gt; = []
+    for _i in 0..n {
+        bad_at.push(false)
+    }
+    if usual &gt; 0.0 {
+        for i in 0..n {
+            if mags[i] &gt; 3.0 * usual {
+                let lo = if i &gt; margin { i - margin } else { 0 }
+                for k in lo..std.num.min(i + margin + 1, n) {
+                    bad_at[k] = true
+                }
+            }
+        }
+    }
+    for i in 0..n {
+        if bad_at[i] {
+            s[i] = 0.0
+        }
+        bad_count.push(bad_count[i] + if bad_at[i] { 1 } else { 0 })
+    }
+    let motion = false
+    for i in n - std.num.min((fs * 2.0).to_u64(), n)..n {
+        if bad_at[i] {
+            motion = true
+        }
+    }
+    // Period from autocorrelation: 40..200 beats per minute.
+    let (lag, strength) = autocorr_period(s.view_of(), (fs * 60.0 / 200.0).to_u64(), (fs * 60.0 / 40.0).to_u64())
+    let ac_bpm = if lag &gt; 0.0 { 60.0 * fs / lag } else { 0.0 }
+    // Peaks: highest point within half a period either side, above zero.
+    let period = if lag &gt; 0.0 { lag } else { fs }
+    let half = std.num.max((period * 0.4).to_u64(), 3)
+    let idx: Vec&lt;f64&gt; = []
+    let heights: Vec&lt;f64&gt; = []
+    for i in 1..n - 1 {
+        let v = s[i]
+        if v &lt;= 0.0 || v &lt; s[i - 1] || v &lt; s[i + 1] { continue }
+        let lo = if i &gt; half { i - half } else { 0 }
+        let hi = std.num.min(i + half, n - 1)
+        let top = for k in lo..hi + 1 {
+            if s[k] &gt; v || (s[k] == v &amp;&amp; k &lt; i) { break false }
+        } else { true }
+        if !top { continue }
+        let a = s[i - 1]
+        let c = s[i + 1]
+        let d = a - 2.0 * v + c
+        let off = if d &lt; 0.0 { std.f64.clamp(0.5 * (a - c) / d, -0.5, 0.5) } else { 0.0 }
+        idx.push(i.to_f64() + off)
+        heights.push(v)
+    }
+    // Drop small bumps (notches, noise): keep peaks above 40% of the typical height.
+    let typical = median(heights.view_of())
+    let beats: Vec&lt;f64&gt; = []
+    let beat_idx: Vec&lt;u64&gt; = []
+    for k in 0..idx.len() {
+        if heights[k] &gt;= 0.4 * typical {
+            beats.push(t0 + idx[k] / fs)
+            beat_idx.push(idx[k].round().to_u64())
+        }
+    }
+    // Rate from the median of the last (up to) 8 gaps, skipping gaps across movement.
+    let gaps: Vec&lt;f64&gt; = []
+    let nb = beats.len()
+    let first = if nb &gt; 9 { nb - 9 } else { 0 }
+    if nb &gt;= 2 {
+        for k in first + 1..nb {
+            let a = beat_idx[k - 1]
+            let b = std.num.min(beat_idx[k] + 1, n)
+            if bad_count[b] == bad_count[a] {
+                gaps.push(beats[k] - beats[k - 1])
+            }
+        }
+    }
+    let bpm: f64 = 0.0
+    let quality: f64 = 0.0
+    if gaps.len() &gt;= 3 {
+        let g = median(gaps.view_of())
+        let good: f64 = 0.0
+        for x in gaps {
+            if std.f64.abs(x - g) &lt;= 0.2 * g {
+                good += 1.0
+            }
+        }
+        let regular = good / gaps.len().to_f64()
+        let agree = if ac_bpm &gt; 0.0 { std.f64.clamp(1.0 - std.f64.abs(60.0 / g - ac_bpm) / ac_bpm * 4.0, 0.0, 1.0) } else { 0.0 }
+        quality = regular * strength * (0.5 + 0.5 * agree)
+        if motion {
+            quality = quality * 0.3
+        }
+        // Under 8 seconds of signal, trust it less (full trust from 8 s).
+        quality = quality * std.f64.clamp((n.to_f64() / fs - 4.0) / 4.0, 0.0, 1.0)
+        bpm = 60.0 / g
+    }
+    // Scale the wave to about -1..1 for drawing.
+    let scale = if typical &gt; 0.0 { 1.0 / typical } else { 1.0 }
+    let wave: Vec&lt;f64&gt; = []
+    for v in s {
+        wave.push(std.f64.clamp(v * scale, -3.0, 3.0))
+    }
+    Reading { bpm, quality, ac_bpm, motion, beats, wave, t0, fs }
+}
+</code></pre>
+</details>
+
+<footer>Blood is an early pre-alpha language (MIT licence): <a href="https://github.com/anomalyco/blood">github.com/anomalyco/blood</a>. Compiled with Blood 0.0.19 to a 26 KB WebAssembly module. Phone cameras miss beats when the finger moves or presses too hard; this page is a demo, not a medical device.</footer>
+</main>
+<video id="v" playsinline muted></video>
+<span id="inkred" style="color:var(--red);display:none"></span><span id="inkline" style="color:var(--line);display:none"></span>
+
+<script>
+{
+const WASM_B64 = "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AhCYgICAAAALIAIQmYCAgAAACyACEJqAgIAAAAsgAhCbgICAAAALIAIQnICAgAAACyACEJ2AgIAAAAsgAhCegICAAAALIAIQn4CAgAAACyACEKCAgIAAAAsgAhChgICAAAALIAIQooCAgAAACyACEKOAgIAAAAsgAhCkgICAAAALIAIQpYCAgAAACyACEIWAgIAAAAsgAhCmgICAAAALIAIQp4CAgAAACw0AQQEgABCQgICAAAALDQBBAiAAEJCAgIAAAAsNAEEDIAAQkICAgAAACw0AQQQgABCQgICAAAALDQBBBSAAEJCAgIAAAAsNAEEGIAAQkICAgAAACw0AQQcgABCQgICAAAALDQBBCCAAEJCAgIAAAAsNAEEJIAAQkICAgAAACw0AQQogABCQgICAAAALDQBBCyAAEJCAgIAAAAsNAEEMIAAQkICAgAAACw0AQQ0gABCQgICAAAALDQBBDiAAEJCAgIAAAAsNAEEPIAAQkICAgAAACw0AQRAgABCQgICAAAALDQBBESAAEJCAgIAAAAsNAEESIAAQkICAgAAACw0AQRQgABCQgICAAAALDQBBFSAAEJCAgIAAAAsPAEEBIAAgARCRgICAAAALDwBBBCAAIAEQkYCAgAAACw8AQQYgACABEJGAgIAAAAsPAEEHIAAgARCRgICAAAALDwBBCSAAIAEQkYCAgAAAC1cBAX8CQANAQQAoAsiJwIAAIgFFDQEgASkDCCAAVA0BQQAgASgCADYCyInAgAAgASgCECABKQMYIAEoAiARgYCAgACAgICAAAwACwtBACAANwOgicCAAAszAQF/AkBBACgCmInAgAAiAEUNAEEAQgA3A6CJwIAAQQBBADYCmInAgAAgABCEgICAAAsLKQAgAEEAKALQicCAADYCACAAIAE2AiAgACACNwMYQQAgADYC0InAgAALEABBACAAKAIANgLQicCAAAvDTBEBfwF+AnwDfgJ/BX4BfwF8AX8DfAF/BHwBfwZ8AX8LfgJ/I4CAgIAAQeACayIFJICAgIAAAkACQAJAIAQgAiAEIAJUGyIGQgJaDQAgAEEAQdAA/AsAIABCADcDWCAAQoCAgICAgICfwAA3A1AMAQsCQAJAAkACQAJAAkACQAJAAkACQCABIAanQQN0akF4aisDACABKwMAIgehIghEAAAAAAAAAABlDQBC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RFVVVVVVVcU/IAFEERERERERgT8gAUQaoAEaoAEqPyABRDTHVqXjHcc+IAFE5ET1Z0XmWj4gASABRCC4M+fz52q9okQJbagTRhLmPaCioaKhoqGioaKhoqGivSIFhYMiB4W/IQQgBkKAgICAgICAgIB/gyAFhSAHhb8hCAwBC0QAAAAAAAD4fyEERAAAAAAAAPh/IQggAb1C////////////AINC//////////f/AFUNACACIAMQwYCAgAAgAikDACIFQj6GIgZCgICAgICAgICAf4MgAisDCCIERAAAAAAAAPA/IAQgBKIiBERVVVVVVVXFPyAERBEREREREYE/IAREGqABGqABKj8gBEQ0x1al4x3HPiAERORE9WdF5lo+IAQgBEQguDPn8+dqvaJECW2oE0YS5j2goqGioaKhoqGioaKhor0iB4VCACAFQgGDfUQAAAAAAADwPyAERAAAAAAAAOA/IAREVVVVVVVVpT8gBEQXbMEWbMFWPyAERBqgARqgAfo+IAREXJ94t09+kj4gBESY2Pjv2O4hPiAEIAREH7gz5/PnKr2iRJ18wKh0Oak9oKKhoqGioaKhoqGioaKhvSIFIAeFgyIHhb8iBJogBCABRAAAAAAAAAAAYxshCCAGQoCAgICAgICAwAB8QoCAgICAgICAgH+DIAWFIAeFvyEECyAAIAQ5AwggACAIOQMAIAJBEGokgICAgAAL1AgEAX8DfgF/BX4jgICAgABB0ABrIgIkgICAgAAgAb0iA0I0iEL/D4MiBELLd3xCBYhCACAEQtQIVhsiBadBAnQiBkHMgMCAAGo1AgAhByACIANC/////w+DIgggBkHQgMCAAGo1AgAiCX4iCj4CTCAGQciAwIAAajUCACELIAIgCCAHfiAKQiCIfCIKQv////8PgyAJIANCIIhC//8/g0KAgMAAhCIDfnwiCT4CSCACIAlCIIggCCALfiAKQiCIfCIJQv////8Pg3wgAyAHfnwiBz4CRCACIAdCIIggCCAGQcSAwIAAajUCACIHfiAJQiCIfCIJQv////8Pg3wgAyALfnwiCz4CQCACIAtCIIggCCAGQcCAwIAAajUCACILfiAJQiCIfCIJQv////8Pg3wgAyAHfnwiBz4CPCACIAdCIIggCCAGQbyAwIAAajUCACIHfiAJQiCIfCIJQv////8Pg3wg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CwsLCwsLCwsLCwsLCwwMDAwMDAwMDAwMDAwMDAwNDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4ODg4OAEHQgsAAC5AE//////////8AAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+const TESTS = [
+  ["Phone camera, 62 adults", 5.0, "bpm average error vs a pulse oximeter; 78% of numbers shown were within 5 bpm; a number was on screen 72% of the time"],
+  ["Finger sensor vs ECG", 2.1, "bpm average error over 5 minutes; 92% within 5 bpm"],
+  ["Made-up clean pulses", 0.1, "bpm average error from 40 to 180 bpm"],
+];
+const $ = id => document.getElementById(id);
+$("testrows").innerHTML = TESTS.map(([a, b, c]) => `<div class="r"><span>${a}</span><span><i style="width:${Math.round(b / 6 * 60)}%"></i><b>${b}</b>&nbsp;<small>${c}</small></span></div>`).join("");
+
+// ---- Blood module ----
+let E = null, mem = null;
+const CAP = 1024, P = {};
+async function loadBlood() {
+  const bytes = Uint8Array.from(atob(WASM_B64), c => c.charCodeAt(0));
+  const { instance } = await WebAssembly.instantiate(bytes, {});
+  E = instance.exports;
+  if (E.__wasm_call_ctors) E.__wasm_call_ctors();
+  for (const k of ["t", "r", "g", "wave", "beats", "ht", "hb", "hq"]) P[k] = E.blood_alloc(CAP * 8, 16) >>> 0;
+  P.stats = E.blood_alloc(128, 16) >>> 0;
+  P.px = E.blood_alloc(40 * 30 * 4, 16) >>> 0;
+  P.frame = E.blood_alloc(64, 16) >>> 0;
+}
+const f64 = (p, n) => new Float64Array(E.memory.buffer, p, n);
+function put(p, arr) { f64(p, arr.length).set(arr); }
+
+// ---- state ----
+let mode = null, stream = null, track = null, running = false, torchOn = false;
+let T = [], R = [], G = [], fingerOffSince = 0, startedAt = 0;
+let readings = { t: [], b: [], q: [] }, lastAnalyze = 0, lastBeat = 0, shown = 0;
+let wave = { y: [], t0: 0, fs: 30, beats: [] }, lastMedia = -1;
+let ctxA = null, tickOn = true;
+const small = document.createElement("canvas"); small.width = 40; small.height = 30;
+const sctx = small.getContext("2d", { willReadFrequently: true });
+const video = $("v");
+
+function status(s) { $("status").textContent = s; }
+function resetSignal() { T = []; R = []; G = []; readings = { t: [], b: [], q: [] }; wave = { y: [], t0: 0, fs: 30, beats: [] }; shown = 0; $("bpm").textContent = "--"; }
+
+// ---- one sample in ----
+function addSample(t, r, g, finger) {
+  if (!finger) {
+    if (!fingerOffSince) fingerOffSince = t;
+    if (t - fingerOffSince > 0.5 && T.length) resetSignal();
+    status(mode === "front" ? "Cover the front camera with your fingertip. The white screen is the light."
+      : torchOn ? "No fingertip seen. Rest it lightly over the back camera."
+      : "No fingertip seen. The flash is off, so cover the back camera and face a bright light or window.");
+    $("qbar").style.width = "0";
+    return;
+  }
+  fingerOffSince = 0;
+  T.push(t); R.push(r); G.push(g);
+  while (T.length && (t - T[0] > 10 || T.length > CAP)) { T.shift(); R.shift(); G.shift(); }
+  if (t - lastAnalyze >= 0.25) { lastAnalyze = t; analyze(t); }
+}
+
+function analyze(now) {
+  const n = T.length;
+  if (n < 30) return;
+  put(P.t, T); put(P.r, R); put(P.g, G);
+  const nw = E.hr_analyze_rg(P.t, n, P.r, n, P.g, n, P.wave, CAP, P.beats, CAP, P.stats, 8);
+  const s = f64(P.stats, 8);
+  const bpm = s[0], q = s[1], motion = s[3] > 0.5, nb = s[4] | 0;
+  wave = { y: Array.from(f64(P.wave, nw)), t0: s[5], fs: s[6], beats: Array.from(f64(P.beats, nb)) };
+  readings.t.push(now); readings.b.push(bpm); readings.q.push(q);
+  if (readings.t.length > 40) for (const k of ["t", "b", "q"]) readings[k].shift();
+  const m = readings.t.length;
+  put(P.ht, readings.t); put(P.hb, readings.b); put(P.hq, readings.q);
+  shown = E.hr_settle(P.ht, m, P.hb, m, P.hq, m, now);
+  $("bpm").textContent = shown > 0 ? Math.round(shown) : "--";
+  $("qbar").style.width = Math.round(Math.min(1, q / 0.8) * 100) + "%";
+  const span = T[T.length - 1] - T[0];
+  if (motion) status("Hold still, the finger moved.");
+  else if (span < 8 && shown === 0) status(`Reading your pulse… ${Math.max(1, Math.ceil(9 - span))} s`);
+  else if (shown === 0 || q < 0.4) status("Signal weak. Press more lightly and keep still.");
+  else status("Got it. Keep your finger still.");
+  const latest = wave.beats.length ? wave.beats[wave.beats.length - 1] : 0;
+  if (latest > lastBeat + 0.25) { lastBeat = latest; if (shown > 0) beat(); }
+}
+
+function beat() {
+  const h = $("heart"); h.classList.add("beat"); setTimeout(() => h.classList.remove("beat"), 140);
+  if (tickOn && ctxA) {
+    const o = ctxA.createOscillator(), g = ctxA.createGain();
+    o.frequency.value = 880; g.gain.setValueAtTime(0.0001, ctxA.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.25, ctxA.currentTime + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctxA.currentTime + 0.12);
+    o.connect(g).connect(ctxA.destination); o.start(); o.stop(ctxA.currentTime + 0.13);
+  }
+}
+
+// ---- camera frames ----
+function grab(t) {
+  sctx.drawImage(video, 0, 0, 40, 30);
+  const px = sctx.getImageData(0, 0, 40, 30).data;
+  new Uint8Array(E.memory.buffer, P.px, px.length).set(px);
+  E.hr_frame(P.px, px.length, P.frame, 5);
+  const f = f64(P.frame, 5);
+
+  addSample(t, f[0], f[1], f[4] > 0.5);
+}
+function loopRVFC(_, meta) {
+  if (!running) return;
+  const t = meta && meta.mediaTime !== undefined ? meta.mediaTime : performance.now() / 1000;
+  grab(t);
+  video.requestVideoFrameCallback(loopRVFC);
+}
+function loopRAF() {
+  if (!running) return;
+  if (video.currentTime !== lastMedia) { lastMedia = video.currentTime; grab(performance.now() / 1000); }
+  requestAnimationFrame(loopRAF);
+}
+
+async function tryTorch(tr) {
+  try {
+    const caps = tr.getCapabilities ? tr.getCapabilities() : {};
+    if (!caps.torch) return false;
+    await tr.applyConstraints({ advanced: [{ torch: true }] });
+    return true;
+  } catch (e) { return false; }
+}
+const camOpts = extra => ({ audio: false, video: Object.assign({ width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 30 } }, extra) });
+
+async function openCamera(which) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("nocam");
+  let s = await navigator.mediaDevices.getUserMedia(camOpts({ facingMode: { ideal: which === "front" ? "user" : "environment" } }));
+  let tr = s.getVideoTracks()[0];
+  video.srcObject = s; await video.play();
+  let torch = false;
+  if (which === "back") {
+    torch = await tryTorch(tr);
+    if (!torch) {
+      // Phones with several back lenses: look for the one that has the flash.
+      const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput" && d.deviceId && d.deviceId !== tr.getSettings().deviceId && !/front|user/i.test(d.label));
+      for (const d of devs) {
+        let s2;
+        try { s2 = await navigator.mediaDevices.getUserMedia(camOpts({ deviceId: { exact: d.deviceId } })); } catch (e) { continue; }
+        const t2 = s2.getVideoTracks()[0];
+        video.srcObject = s2; await video.play();
+        if (await tryTorch(t2)) { s.getTracks().forEach(x => x.stop()); s = s2; tr = t2; torch = true; break; }
+        s2.getTracks().forEach(x => x.stop()); video.srcObject = s; await video.play();
+      }
+    }
+  }
+  stream = s; track = tr;
+  return torch;
+}
+
+function stopAll() {
+  running = false;
+  if (stream) stream.getTracks().forEach(x => x.stop());
+  stream = null; track = null; video.srcObject = null;
+  document.body.classList.remove("lamp");
+  for (const b of ["start", "front"]) $(b).setAttribute("aria-pressed", "false");
+}
+
+async function begin(which) {
+  if (!E) { status("Loading…"); await loadBlood(); }
+  stopAll(); resetSignal(); mode = which; lastBeat = 0;
+  if (!ctxA) { try { ctxA = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+  if (ctxA && ctxA.state === "suspended") ctxA.resume().catch(() => {});
+  $(which === "back" ? "start" : which).setAttribute("aria-pressed", "true");
+  $("stage").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  if (which === "front") document.body.classList.add("lamp");
+  try {
+    status("Opening the camera…");
+    const torch = await openCamera(which);
+    torchOn = torch;
+    running = true;
+    if (which === "back" && !torch) status("The flash didn't turn on. Still reading: cover the back camera and face a bright light, or use the front camera button.");
+    else status(which === "front" ? "Cover the front camera with your fingertip." : "Rest your fingertip lightly over the back camera.");
+    if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(loopRVFC); else requestAnimationFrame(loopRAF);
+  } catch (e) {
+    stopAll();
+    status(e && e.name === "NotAllowedError"
+      ? "Camera permission was refused. Allow the camera for this site in your browser settings."
+      : "No camera found on this device.");
+  }
+}
+
+// ---- drawing the wave ----
+const cv = $("wave"), cx = cv.getContext("2d");
+function draw() {
+  const w = cv.clientWidth, h = cv.clientHeight, d = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
+  cx.setTransform(d, 0, 0, d, 0, 0); cx.clearRect(0, 0, w, h);
+  const red = getComputedStyle($("inkred")).color, line = getComputedStyle($("inkline")).color;
+  cx.strokeStyle = line; cx.lineWidth = 1;
+  for (let i = 1; i < 4; i++) { cx.beginPath(); cx.moveTo(0, h * i / 4); cx.lineTo(w, h * i / 4); cx.stroke(); }
+  const y = wave.y; if (y.length > 2) {
+    const tEnd = wave.t0 + (y.length - 1) / wave.fs - 0.25, tStart = tEnd - 6;
+    const X = tt => (tt - tStart) / 6 * w, Y = v => h / 2 - v / 3.2 * (h * 0.45);
+    cx.strokeStyle = red; cx.lineWidth = 3; cx.lineJoin = "round"; cx.beginPath();
+    let started = false;
+    for (let i = 0; i < y.length; i++) { const tt = wave.t0 + i / wave.fs; if (tt < tStart || tt > tEnd) continue; const px = X(tt), py = Y(y[i] * 1.6); if (!started) { cx.moveTo(px, py); started = true; } else cx.lineTo(px, py); }
+    cx.stroke();
+    cx.fillStyle = red;
+    for (const b of wave.beats) { if (b < tStart || b > tEnd) continue; const i = Math.round((b - wave.t0) * wave.fs); if (i < 0 || i >= y.length) continue; cx.beginPath(); cx.arc(X(b), Math.max(7, Y(y[i] * 1.6) - 12), 5, 0, Math.PI * 2); cx.fill(); }
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+$("start").addEventListener("click", () => begin("back"));
+$("front").addEventListener("click", () => begin("front"));
+$("stop").addEventListener("click", () => { stopAll(); status("Stopped."); });
+$("tick").addEventListener("click", () => { tickOn = !tickOn; $("tick").setAttribute("aria-pressed", String(tickOn)); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && running) { stopAll(); status("Paused while the page was hidden. Tap Start again."); } });
+loadBlood().catch(e => status("Could not load the Blood module: " + e));
+}
+</script>
+</body>
+</html>

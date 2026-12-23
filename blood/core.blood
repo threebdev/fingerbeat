@@ -1,0 +1,367 @@
+namespace hr
+
+/// What the beat finder reports for one window of samples.
+pub struct Reading {
+    /// Heart rate from the median gap between beats, or 0 when unsure.
+    pub bpm: f64
+    /// 0 to 1: how regular and pulse-like the window looks.
+    pub quality: f64
+    /// Heart rate from the autocorrelation peak (a cross-check).
+    pub ac_bpm: f64
+    /// True when a spike much larger than the pulse suggests movement.
+    pub motion: bool
+    /// Beat times, in the same clock as the input times (seconds).
+    pub beats: Vec<f64>
+    /// Cleaned pulse wave on an even grid, peaks pointing up.
+    pub wave: Vec<f64>
+    /// Time of `wave[0]` and the grid rate.
+    pub t0: f64
+    pub fs: f64
+}
+
+/// Resample (time, value) pairs onto an even grid at `fs` Hz by linear interpolation.
+pub fn resample(times: [f64], values: [f64], fs: f64) -> Vec<f64> {
+    let out: Vec<f64> = []
+    let n = std.num.min(times.len(), values.len())
+    if n < 2 { return out }
+    let t0 = times[0]
+    let span = times[n - 1] - t0
+    if span <= 0.0 { return out }
+    let m = (span * fs).floor().to_u64() + 1
+    let j: u64 = 0
+    for k in 0..m {
+        let t = t0 + k.to_f64() / fs
+        while j + 2 < n && times[j + 1] < t {
+            j += 1
+        }
+        let ta = times[j]
+        let tb = times[j + 1]
+        let va = values[j]
+        let vb = values[j + 1]
+        let v = if tb > ta { va + (vb - va) * std.f64.clamp((t - ta) / (tb - ta), 0.0, 1.0) } else { va }
+        out.push(v)
+    }
+    out
+}
+
+/// One second-order filter section (RBJ biquad), normalised so a0 = 1.
+@derive(Copy)
+pub struct Biquad {
+    b0: f64
+    b1: f64
+    b2: f64
+    a1: f64
+    a2: f64
+}
+
+/// Butterworth (Q = 1/sqrt 2) low-pass or high-pass section at `fc` Hz.
+pub fn Biquad.butter(fc: f64, fs: f64, high: bool) -> Biquad {
+    let w0 = std.f64.TAU * fc / fs
+    let (s, c) = std.f64.sin_cos(w0)
+    let alpha = s / std.f64.sqrt(2.0)
+    let a0 = 1.0 + alpha
+    if high {
+        Biquad { b0: (1.0 + c) / 2.0 / a0, b1: -(1.0 + c) / a0, b2: (1.0 + c) / 2.0 / a0, a1: -2.0 * c / a0, a2: (1.0 - alpha) / a0 }
+    } else {
+        Biquad { b0: (1.0 - c) / 2.0 / a0, b1: (1.0 - c) / a0, b2: (1.0 - c) / 2.0 / a0, a1: -2.0 * c / a0, a2: (1.0 - alpha) / a0 }
+    }
+}
+
+/// Run one section over `x` in place, front to back.
+pub fn Biquad.run(f: Biquad, mut x: Vec<f64>) {
+    let x1: f64 = 0.0
+    let x2: f64 = 0.0
+    let y1: f64 = 0.0
+    let y2: f64 = 0.0
+    for v in mut x {
+        let xi = v
+        let yi = f.b0 * xi + f.b1 * x1 + f.b2 * x2 - f.a1 * y1 - f.a2 * y2
+        x2 = x1
+        x1 = xi
+        y2 = y1
+        y1 = yi
+        v = yi
+    }
+}
+
+priv fn reverse(mut x: Vec<f64>) {
+    let n = x.len()
+    for i in 0..n / 2 {
+        let a = x[i]
+        x[i] = x[n - 1 - i]
+        x[n - 1 - i] = a
+    }
+}
+
+/// Band-pass `lo`..`hi` Hz, run forwards and backwards so beats keep their timing.
+/// The ends are padded with a mirror image to tame start-up ringing.
+pub fn bandpass(x: [f64], fs: f64, lo: f64, hi: f64) -> Vec<f64> {
+    let n = x.len()
+    let out: Vec<f64> = []
+    if n < 4 { return out }
+    let pad = std.num.min((fs * 2.0).to_u64(), n - 1)
+    let mean: f64 = 0.0
+    for v in x {
+        mean += v
+    }
+    mean = mean / n.to_f64()
+    let y: Vec<f64> = Vec.with_capacity(n + 2 * pad)
+    for k in 0..pad {
+        y.push(2.0 * x[0] - x[pad - k] - mean)
+    }
+    for v in x {
+        y.push(v - mean)
+    }
+    for k in 0..pad {
+        y.push(2.0 * x[n - 1] - x[n - 2 - k] - mean)
+    }
+    let h = Biquad.butter(lo, fs, true)
+    let l = Biquad.butter(hi, fs, false)
+    for _pass in 0..2 {
+        h.run(mut y)
+        l.run(mut y)
+        reverse(mut y)
+    }
+    for i in 0..n {
+        out.push(y[pad + i])
+    }
+    out
+}
+
+/// Sort a small list in place (insertion sort).
+pub fn sort_f64(mut v: Vec<f64>) {
+    for i in 1..v.len() {
+        let key = v[i]
+        let j = i
+        while j > 0 && v[j - 1] > key {
+            v[j] = v[j - 1]
+            j -= 1
+        }
+        v[j] = key
+    }
+}
+
+/// Value below which a fraction `p` of the list falls (nearest rank).
+pub fn percentile(v: [f64], p: f64) -> f64 {
+    if v.len() == 0 { return 0.0 }
+    let s: Vec<f64> = []
+    for x in v {
+        s.push(x)
+    }
+    sort_f64(mut s)
+    let k = std.num.min((p * (s.len() - 1).to_f64()).round().to_u64(), s.len() - 1)
+    s[k]
+}
+
+pub fn median(v: [f64]) -> f64 {
+    if v.len() == 0 { return 0.0 }
+    let s: Vec<f64> = []
+    for x in v {
+        s.push(x)
+    }
+    sort_f64(mut s)
+    let n = s.len()
+    if n % 2 == 1 { s[n / 2] } else { (s[n / 2 - 1] + s[n / 2]) / 2.0 }
+}
+
+/// Best period (in samples) from the normalised autocorrelation between
+/// `min_lag` and `max_lag`, and its strength (0..1).
+pub fn autocorr_period(x: [f64], min_lag: u64, max_lag: u64) -> (f64, f64) {
+    let n = x.len()
+    let e0: f64 = 0.0
+    for v in x {
+        e0 += v * v
+    }
+    if e0 <= 0.0 || n <= max_lag + 2 { return (0.0, 0.0) }
+    let ac: Vec<f64> = []
+    for lag in 0..max_lag + 2 {
+        let s: f64 = 0.0
+        for i in 0..n - lag {
+            s += x[i] * x[i + lag]
+        }
+        // Unbiased so long lags are not penalised.
+        ac.push(s / e0 * n.to_f64() / (n - lag).to_f64())
+    }
+    // Pick the first strong local peak, to prefer the true period over its multiples.
+    let best_lag: u64 = 0
+    let best: f64 = 0.0
+    for lag in min_lag..max_lag + 1 {
+        let v = ac[lag]
+        if v > ac[lag - 1] && v >= ac[lag + 1] && v > best {
+            best = v
+            best_lag = lag
+        }
+    }
+    if best_lag == 0 { return (0.0, 0.0) }
+    // The strongest peak may sit at two, three or four periods. A clear positive
+    // peak near a fraction of it means the real period is that fraction.
+    let base = best_lag
+    let base_v = best
+    for k in [4u64, 3, 2] {
+        let want = base / k
+        if want + 1 < min_lag { continue }
+        let hl: u64 = 0
+        let hv: f64 = 0.0
+        let from = std.num.max(want, min_lag + 2) - 2
+        for lag in from..want + 3 {
+            if lag >= min_lag && lag >= 1 && lag < max_lag && ac[lag] > ac[lag - 1] && ac[lag] >= ac[lag + 1] && ac[lag] > hv {
+                hv = ac[lag]
+                hl = lag
+            }
+        }
+        if hl > 0 && hv > 0.45 * base_v && hv > 0.15 {
+            best = hv
+            best_lag = hl
+            break
+        }
+    }
+    // Refine with a parabola through the peak.
+    let a = ac[best_lag - 1]
+    let b = ac[best_lag]
+    let c = ac[best_lag + 1]
+    let d = a - 2.0 * b + c
+    let off = if d < 0.0 { std.f64.clamp(0.5 * (a - c) / d, -0.5, 0.5) } else { 0.0 }
+    (best_lag.to_f64() + off, std.f64.clamp(best, 0.0, 1.0))
+}
+
+/// Find beats in a light signal (more blood = less light, as with a finger on a
+/// camera or a MAX30102). `times` in seconds, any rate; returns a `Reading`.
+pub fn estimate(times: [f64], values: [f64]) -> Reading {
+    let fs = 30.0
+    let empty = Reading { bpm: 0.0, quality: 0.0, ac_bpm: 0.0, motion: false, beats: [], wave: [], t0: 0.0, fs }
+    let n_in = std.num.min(times.len(), values.len())
+    if n_in < 2 { return empty }
+    let t0 = times[0]
+    let raw = resample(times, values, fs)
+    let n = raw.len()
+    if n.to_f64() < fs * 3.0 { return Reading { t0, ..empty } }
+    let bp = bandpass(raw.view_of(), fs, 0.7, 3.5)
+    // Flip so the pulse (darker) points up.
+    let s: Vec<f64> = []
+    for v in bp {
+        s.push(-v)
+    }
+    // Movement: blank out swings far larger than the usual pulse (finger shifted,
+    // phone bumped), plus a little either side, so they don't fake beats.
+    let mags: Vec<f64> = []
+    for v in s {
+        mags.push(std.f64.abs(v))
+    }
+    // The usual beat height: the tallest point in each 2-second block (at 40 bpm
+    // or more every block holds a beat), then the median of those, so one bump
+    // can't move it.
+    let block = (fs * 2.0).to_u64()
+    let tops: Vec<f64> = []
+    let b0: u64 = 0
+    while b0 + block / 2 < n {
+        let m: f64 = 0.0
+        for i in b0..std.num.min(b0 + block, n) {
+            m = std.f64.max(m, s[i])
+        }
+        tops.push(m)
+        b0 += block
+    }
+    let usual = median(tops.view_of())
+    let margin = (fs * 0.4).to_u64()
+    let bad_count: Vec<u64> = [0]
+    let bad_at: Vec<bool> = []
+    for _i in 0..n {
+        bad_at.push(false)
+    }
+    if usual > 0.0 {
+        for i in 0..n {
+            if mags[i] > 3.0 * usual {
+                let lo = if i > margin { i - margin } else { 0 }
+                for k in lo..std.num.min(i + margin + 1, n) {
+                    bad_at[k] = true
+                }
+            }
+        }
+    }
+    for i in 0..n {
+        if bad_at[i] {
+            s[i] = 0.0
+        }
+        bad_count.push(bad_count[i] + if bad_at[i] { 1 } else { 0 })
+    }
+    let motion = false
+    for i in n - std.num.min((fs * 2.0).to_u64(), n)..n {
+        if bad_at[i] {
+            motion = true
+        }
+    }
+    // Period from autocorrelation: 40..200 beats per minute.
+    let (lag, strength) = autocorr_period(s.view_of(), (fs * 60.0 / 200.0).to_u64(), (fs * 60.0 / 40.0).to_u64())
+    let ac_bpm = if lag > 0.0 { 60.0 * fs / lag } else { 0.0 }
+    // Peaks: highest point within half a period either side, above zero.
+    let period = if lag > 0.0 { lag } else { fs }
+    let half = std.num.max((period * 0.4).to_u64(), 3)
+    let idx: Vec<f64> = []
+    let heights: Vec<f64> = []
+    for i in 1..n - 1 {
+        let v = s[i]
+        if v <= 0.0 || v < s[i - 1] || v < s[i + 1] { continue }
+        let lo = if i > half { i - half } else { 0 }
+        let hi = std.num.min(i + half, n - 1)
+        let top = for k in lo..hi + 1 {
+            if s[k] > v || (s[k] == v && k < i) { break false }
+        } else { true }
+        if !top { continue }
+        let a = s[i - 1]
+        let c = s[i + 1]
+        let d = a - 2.0 * v + c
+        let off = if d < 0.0 { std.f64.clamp(0.5 * (a - c) / d, -0.5, 0.5) } else { 0.0 }
+        idx.push(i.to_f64() + off)
+        heights.push(v)
+    }
+    // Drop small bumps (notches, noise): keep peaks above 40% of the typical height.
+    let typical = median(heights.view_of())
+    let beats: Vec<f64> = []
+    let beat_idx: Vec<u64> = []
+    for k in 0..idx.len() {
+        if heights[k] >= 0.4 * typical {
+            beats.push(t0 + idx[k] / fs)
+            beat_idx.push(idx[k].round().to_u64())
+        }
+    }
+    // Rate from the median of the last (up to) 8 gaps, skipping gaps across movement.
+    let gaps: Vec<f64> = []
+    let nb = beats.len()
+    let first = if nb > 9 { nb - 9 } else { 0 }
+    if nb >= 2 {
+        for k in first + 1..nb {
+            let a = beat_idx[k - 1]
+            let b = std.num.min(beat_idx[k] + 1, n)
+            if bad_count[b] == bad_count[a] {
+                gaps.push(beats[k] - beats[k - 1])
+            }
+        }
+    }
+    let bpm: f64 = 0.0
+    let quality: f64 = 0.0
+    if gaps.len() >= 3 {
+        let g = median(gaps.view_of())
+        let good: f64 = 0.0
+        for x in gaps {
+            if std.f64.abs(x - g) <= 0.2 * g {
+                good += 1.0
+            }
+        }
+        let regular = good / gaps.len().to_f64()
+        let agree = if ac_bpm > 0.0 { std.f64.clamp(1.0 - std.f64.abs(60.0 / g - ac_bpm) / ac_bpm * 4.0, 0.0, 1.0) } else { 0.0 }
+        quality = regular * strength * (0.5 + 0.5 * agree)
+        if motion {
+            quality = quality * 0.3
+        }
+        // Under 8 seconds of signal, trust it less (full trust from 8 s).
+        quality = quality * std.f64.clamp((n.to_f64() / fs - 4.0) / 4.0, 0.0, 1.0)
+        bpm = 60.0 / g
+    }
+    // Scale the wave to about -1..1 for drawing.
+    let scale = if typical > 0.0 { 1.0 / typical } else { 1.0 }
+    let wave: Vec<f64> = []
+    for v in s {
+        wave.push(std.f64.clamp(v * scale, -3.0, 3.0))
+    }
+    Reading { bpm, quality, ac_bpm, motion, beats, wave, t0, fs }
+}

@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heart rate in Blood</title>
+<meta name="description" content="Put your fingertip on your phone camera and watch your pulse. The beat finding is written in Blood, an early pre-alpha language, compiled to WebAssembly. Not for medical use.">
+<meta property="og:title" content="Your pulse, read by Blood">
+<meta property="og:description" content="Fingertip on the phone camera, flash on: live heart rate and pulse wave, with the maths in the Blood language. Not for medical use.">
+<meta name="theme-color" content="#d8211c">
+<meta name="claude:search" content="A phone web page that reads your pulse from a fingertip held over the camera with the flash on. It shows a large beats-per-minute number, a beating heart and a live pulse wave. The beat finding runs in WebAssembly compiled from the Blood programming language. A fingertip pulse meter, a camera heart rate monitor, a PPG demo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@700;800&family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#120d0b);--ink:light-dark(#141010,#f6efec);--soft:light-dark(#6d6260,#b3a6a2);--red:light-dark(#d8211c,#ff4a1c);--panel:light-dark(#f4efed,#1d1613);--line:light-dark(#e2d9d6,#2e2420)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere}
+main{max-width:1240px;margin:0 auto;padding:16px}
+header{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;justify-content:space-between}
+h1{font:800 clamp(32px,7vw,52px)/1.05 "Sofia Sans Condensed",sans-serif;margin:8px 0 0}
+.warn{font-size:14px;color:var(--soft);margin:0}
+.warn b{color:var(--red)}
+.stage{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:16px}
+@media(min-width:860px){.stage{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}}
+.meter{background:var(--red);color:#fff;border-radius:20px;padding:20px;display:flex;flex-direction:column;justify-content:space-between;min-height:300px;position:relative;overflow:hidden}
+.meter .row{display:flex;align-items:center;gap:16px}
+#heart{width:clamp(72px,16vw,112px);height:auto;flex:none;transform-origin:50% 55%;transition:transform .12s ease-out}
+#heart.beat{transform:scale(1.18)}
+#bpm{font:800 clamp(96px,24vw,168px)/0.9 "Sofia Sans Condensed",sans-serif;letter-spacing:-2px;font-variant-numeric:tabular-nums}
+.unit{font:700 22px/1 "Sofia Sans Condensed",sans-serif;opacity:.9}
+#status{font-size:18px;font-weight:600;margin:8px 0 0;min-height:2.8em}
+.bar{height:8px;border-radius:4px;background:rgba(255,255,255,.28);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:#fff;transition:width .3s}
+.barlabel{font-size:13px;opacity:.9;margin-top:6px;display:flex;justify-content:space-between}
+.wavebox{background:var(--panel);border-radius:20px;padding:12px;display:flex;flex-direction:column;min-height:230px}
+canvas#wave{width:100%;flex:1;min-height:170px;display:block}
+.wavecap{font-size:13px;color:var(--soft);display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
+.controls{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0 12px}
+button{font:600 16px/1 "Instrument Sans",sans-serif;min-height:48px;padding:0 20px;border-radius:24px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+button.main{background:var(--ink);color:var(--bg)}
+button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+button[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
+.how{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:24px}
+@media(min-width:760px){.how{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.how div{border-top:3px solid var(--line);padding-top:10px}
+.how div.blood{border-color:var(--red)}
+.how h2{font:700 22px/1.1 "Sofia Sans Condensed",sans-serif;margin:0 0 6px}
+.how p{margin:0;color:var(--soft);font-size:15px}
+.tests{margin-top:24px}
+.tests h2{font:800 30px/1.05 "Sofia Sans Condensed",sans-serif;margin:0 0 8px}
+.tests .rows{display:grid;gap:8px}
+.tests .r{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr);gap:10px;align-items:center;font-size:15px}
+.tests .r span:last-child{display:flex;align-items:center;gap:8px}
+.tests .r i{display:block;height:14px;background:var(--red);border-radius:3px}
+details{margin-top:24px;border-top:1px solid var(--line);padding-top:12px}
+summary{font-weight:600;cursor:pointer;min-height:44px;display:flex;align-items:center}
+pre{background:var(--panel);padding:12px;border-radius:12px;font-size:13px;line-height:1.45;max-height:70vh}
+footer{margin:24px 0 8px;font-size:13px;color:var(--soft)}
+footer a{color:inherit}
+body.lamp{background:#fff;color:#141010;--bg:#fff;--ink:#141010;--soft:#6d6260;--panel:#f4efed;--line:#e2d9d6}
+body.lamp .how,body.lamp .tests,body.lamp details{opacity:.35}
+video{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+@media(prefers-reduced-motion:reduce){#heart{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>Your pulse, read by Blood</h1>
+  <p class="warn"><b>Not for medical use.</b> A show-and-tell demo for adults.</p>
+</header>
+
+<div class="controls">
+  <button id="start" class="main">Start with back camera</button>
+  <button id="front">Use front camera</button>
+  <button id="stop">Stop</button>
+  <button id="tick" aria-pressed="true">Beat sound</button>
+</div>
+
+<section class="stage" id="stage">
+  <div class="meter" aria-live="polite">
+    <div class="row">
+      <svg id="heart" viewBox="0 0 100 92" aria-hidden="true"><path fill="#fff" d="M50 90 C 10 60 0 42 0 26 C 0 11 12 0 26 0 C 37 0 45 6 50 15 C 55 6 63 0 74 0 C 88 0 100 11 100 26 C 100 42 90 60 50 90 Z"/></svg>
+      <div><span id="bpm">--</span> <span class="unit">BPM</span></div>
+    </div>
+    <p id="status">Tap Start, then rest your fingertip lightly over the camera.</p>
+    <div>
+      <div class="bar"><i id="qbar"></i></div>
+      <div class="barlabel"><span>Signal strength</span></div>
+    </div>
+  </div>
+  <div class="wavebox">
+    <canvas id="wave" aria-label="Live pulse wave"></canvas>
+    <div class="wavecap"><span>Your pulse wave, last 6 seconds. Each dot is a beat Blood found.</span></div>
+  </div>
+</section>
+
+
+
+
+
+<section class="how">
+  <div class="blood"><h2>Blood does the thinking</h2><p>Reads raw camera pixels, picks red or green light, evens out the frame timing, filters to the heartbeat band, finds the beat period, marks each beat, ignores movement, scores the signal and settles the number you see.</p></div>
+  <div><h2>JavaScript only carries</h2><p>Opens the camera and flash, copies each tiny 40 × 30 frame into Blood's memory, and draws what Blood returns. No server: everything stays on the phone.</p></div>
+  <div><h2>One clean core</h2><p>The beat finder takes any light samples with timestamps, so the same Blood code can later read a finger-clip sensor such as the MAX30102.</p></div>
+</section>
+
+<section class="tests">
+  <h2>How close it got in tests</h2>
+  <p class="warn">Tested on recorded data: fingertip videos from the public MTHS set (iPhone, flash on), a 5-minute finger sensor recording with ECG, and made-up pulses.</p>
+  <div class="rows" id="testrows"></div>
+</section>
+
+<details>
+  <summary>See the Blood code that finds the beats</summary>
+  <pre><code id="src">__BLOOD_SRC__</code></pre>
+</details>
+
+<footer>Blood is an early pre-alpha language (MIT licence): <a href="https://github.com/anomalyco/blood">github.com/anomalyco/blood</a>. Compiled with Blood 0.0.19 to a __WASM_KB__ KB WebAssembly module. Phone cameras miss beats when the finger moves or presses too hard; this page is a demo, not a medical device.</footer>
+</main>
+<video id="v" playsinline muted></video>
+<span id="inkred" style="color:var(--red);display:none"></span><span id="inkline" style="color:var(--line);display:none"></span>
+
+<script>
+{
+const WASM_B64 = "__WASM_B64__";
+const TESTS = [
+  ["Phone camera, 62 adults", 5.0, "bpm average error vs a pulse oximeter; 78% of numbers shown were within 5 bpm; a number was on screen 72% of the time"],
+  ["Finger sensor vs ECG", 2.1, "bpm average error over 5 minutes; 92% within 5 bpm"],
+  ["Made-up clean pulses", 0.1, "bpm average error from 40 to 180 bpm"],
+];
+const $ = id => document.getElementById(id);
+$("testrows").innerHTML = TESTS.map(([a, b, c]) => `<div class="r"><span>${a}</span><span><i style="width:${Math.round(b / 6 * 60)}%"></i><b>${b}</b>&nbsp;<small>${c}</small></span></div>`).join("");
+
+// ---- Blood module ----
+let E = null, mem = null;
+const CAP = 1024, P = {};
+async function loadBlood() {
+  const bytes = Uint8Array.from(atob(WASM_B64), c => c.charCodeAt(0));
+  const { instance } = await WebAssembly.instantiate(bytes, {});
+  E = instance.exports;
+  if (E.__wasm_call_ctors) E.__wasm_call_ctors();
+  for (const k of ["t", "r", "g", "wave", "beats", "ht", "hb", "hq"]) P[k] = E.blood_alloc(CAP * 8, 16) >>> 0;
+  P.stats = E.blood_alloc(128, 16) >>> 0;
+  P.px = E.blood_alloc(40 * 30 * 4, 16) >>> 0;
+  P.frame = E.blood_alloc(64, 16) >>> 0;
+}
+const f64 = (p, n) => new Float64Array(E.memory.buffer, p, n);
+function put(p, arr) { f64(p, arr.length).set(arr); }
+
+// ---- state ----
+let mode = null, stream = null, track = null, running = false, torchOn = false;
+let T = [], R = [], G = [], fingerOffSince = 0, startedAt = 0;
+let readings = { t: [], b: [], q: [] }, lastAnalyze = 0, lastBeat = 0, shown = 0;
+let wave = { y: [], t0: 0, fs: 30, beats: [] }, lastMedia = -1;
+let ctxA = null, tickOn = true;
+const small = document.createElement("canvas"); small.width = 40; small.height = 30;
+const sctx = small.getContext("2d", { willReadFrequently: true });
+const video = $("v");
+
+function status(s) { $("status").textContent = s; }
+function resetSignal() { T = []; R = []; G = []; readings = { t: [], b: [], q: [] }; wave = { y: [], t0: 0, fs: 30, beats: [] }; shown = 0; $("bpm").textContent = "--"; }
+
+// ---- one sample in ----
+function addSample(t, r, g, finger) {
+  if (!finger) {
+    if (!fingerOffSince) fingerOffSince = t;
+    if (t - fingerOffSince > 0.5 && T.length) resetSignal();
+    status(mode === "front" ? "Cover the front camera with your fingertip. The white screen is the light."
+      : torchOn ? "No fingertip seen. Rest it lightly over the back camera."
+      : "No fingertip seen. The flash is off, so cover the back camera and face a bright light or window.");
+    $("qbar").style.width = "0";
+    return;
+  }
+  fingerOffSince = 0;
+  T.push(t); R.push(r); G.push(g);
+  while (T.length && (t - T[0] > 10 || T.length > CAP)) { T.shift(); R.shift(); G.shift(); }
+  if (t - lastAnalyze >= 0.25) { lastAnalyze = t; analyze(t); }
+}
+
+function analyze(now) {
+  const n = T.length;
+  if (n < 30) return;
+  put(P.t, T); put(P.r, R); put(P.g, G);
+  const nw = E.hr_analyze_rg(P.t, n, P.r, n, P.g, n, P.wave, CAP, P.beats, CAP, P.stats, 8);
+  const s = f64(P.stats, 8);
+  const bpm = s[0], q = s[1], motion = s[3] > 0.5, nb = s[4] | 0;
+  wave = { y: Array.from(f64(P.wave, nw)), t0: s[5], fs: s[6], beats: Array.from(f64(P.beats, nb)) };
+  readings.t.push(now); readings.b.push(bpm); readings.q.push(q);
+  if (readings.t.length > 40) for (const k of ["t", "b", "q"]) readings[k].shift();
+  const m = readings.t.length;
+  put(P.ht, readings.t); put(P.hb, readings.b); put(P.hq, readings.q);
+  shown = E.hr_settle(P.ht, m, P.hb, m, P.hq, m, now);
+  $("bpm").textContent = shown > 0 ? Math.round(shown) : "--";
+  $("qbar").style.width = Math.round(Math.min(1, q / 0.8) * 100) + "%";
+  const span = T[T.length - 1] - T[0];
+  if (motion) status("Hold still, the finger moved.");
+  else if (span < 8 && shown === 0) status(`Reading your pulse… ${Math.max(1, Math.ceil(9 - span))} s`);
+  else if (shown === 0 || q < 0.4) status("Signal weak. Press more lightly and keep still.");
+  else status("Got it. Keep your finger still.");
+  const latest = wave.beats.length ? wave.beats[wave.beats.length - 1] : 0;
+  if (latest > lastBeat + 0.25) { lastBeat = latest; if (shown > 0) beat(); }
+}
+
+function beat() {
+  const h = $("heart"); h.classList.add("beat"); setTimeout(() => h.classList.remove("beat"), 140);
+  if (tickOn && ctxA) {
+    const o = ctxA.createOscillator(), g = ctxA.createGain();
+    o.frequency.value = 880; g.gain.setValueAtTime(0.0001, ctxA.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.25, ctxA.currentTime + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, ctxA.currentTime + 0.12);
+    o.connect(g).connect(ctxA.destination); o.start(); o.stop(ctxA.currentTime + 0.13);
+  }
+}
+
+// ---- camera frames ----
+function grab(t) {
+  sctx.drawImage(video, 0, 0, 40, 30);
+  const px = sctx.getImageData(0, 0, 40, 30).data;
+  new Uint8Array(E.memory.buffer, P.px, px.length).set(px);
+  E.hr_frame(P.px, px.length, P.frame, 5);
+  const f = f64(P.frame, 5);
+
+  addSample(t, f[0], f[1], f[4] > 0.5);
+}
+function loopRVFC(_, meta) {
+  if (!running) return;
+  const t = meta && meta.mediaTime !== undefined ? meta.mediaTime : performance.now() / 1000;
+  grab(t);
+  video.requestVideoFrameCallback(loopRVFC);
+}
+function loopRAF() {
+  if (!running) return;
+  if (video.currentTime !== lastMedia) { lastMedia = video.currentTime; grab(performance.now() / 1000); }
+  requestAnimationFrame(loopRAF);
+}
+
+async function tryTorch(tr) {
+  try {
+    const caps = tr.getCapabilities ? tr.getCapabilities() : {};
+    if (!caps.torch) return false;
+    await tr.applyConstraints({ advanced: [{ torch: true }] });
+    return true;
+  } catch (e) { return false; }
+}
+const camOpts = extra => ({ audio: false, video: Object.assign({ width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 30 } }, extra) });
+
+async function openCamera(which) {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("nocam");
+  let s = await navigator.mediaDevices.getUserMedia(camOpts({ facingMode: { ideal: which === "front" ? "user" : "environment" } }));
+  let tr = s.getVideoTracks()[0];
+  video.srcObject = s; await video.play();
+  let torch = false;
+  if (which === "back") {
+    torch = await tryTorch(tr);
+    if (!torch) {
+      // Phones with several back lenses: look for the one that has the flash.
+      const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput" && d.deviceId && d.deviceId !== tr.getSettings().deviceId && !/front|user/i.test(d.label));
+      for (const d of devs) {
+        let s2;
+        try { s2 = await navigator.mediaDevices.getUserMedia(camOpts({ deviceId: { exact: d.deviceId } })); } catch (e) { continue; }
+        const t2 = s2.getVideoTracks()[0];
+        video.srcObject = s2; await video.play();
+        if (await tryTorch(t2)) { s.getTracks().forEach(x => x.stop()); s = s2; tr = t2; torch = true; break; }
+        s2.getTracks().forEach(x => x.stop()); video.srcObject = s; await video.play();
+      }
+    }
+  }
+  stream = s; track = tr;
+  return torch;
+}
+
+function stopAll() {
+  running = false;
+  if (stream) stream.getTracks().forEach(x => x.stop());
+  stream = null; track = null; video.srcObject = null;
+  document.body.classList.remove("lamp");
+  for (const b of ["start", "front"]) $(b).setAttribute("aria-pressed", "false");
+}
+
+async function begin(which) {
+  if (!E) { status("Loading…"); await loadBlood(); }
+  stopAll(); resetSignal(); mode = which; lastBeat = 0;
+  if (!ctxA) { try { ctxA = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+  if (ctxA && ctxA.state === "suspended") ctxA.resume().catch(() => {});
+  $(which === "back" ? "start" : which).setAttribute("aria-pressed", "true");
+  $("stage").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  if (which === "front") document.body.classList.add("lamp");
+  try {
+    status("Opening the camera…");
+    const torch = await openCamera(which);
+    torchOn = torch;
+    running = true;
+    if (which === "back" && !torch) status("The flash didn't turn on. Still reading: cover the back camera and face a bright light, or use the front camera button.");
+    else status(which === "front" ? "Cover the front camera with your fingertip." : "Rest your fingertip lightly over the back camera.");
+    if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(loopRVFC); else requestAnimationFrame(loopRAF);
+  } catch (e) {
+    stopAll();
+    status(e && e.name === "NotAllowedError"
+      ? "Camera permission was refused. Allow the camera for this site in your browser settings."
+      : "No camera found on this device.");
+  }
+}
+
+// ---- drawing the wave ----
+const cv = $("wave"), cx = cv.getContext("2d");
+function draw() {
+  const w = cv.clientWidth, h = cv.clientHeight, d = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) { cv.width = Math.round(w * d); cv.height = Math.round(h * d); }
+  cx.setTransform(d, 0, 0, d, 0, 0); cx.clearRect(0, 0, w, h);
+  const red = getComputedStyle($("inkred")).color, line = getComputedStyle($("inkline")).color;
+  cx.strokeStyle = line; cx.lineWidth = 1;
+  for (let i = 1; i < 4; i++) { cx.beginPath(); cx.moveTo(0, h * i / 4); cx.lineTo(w, h * i / 4); cx.stroke(); }
+  const y = wave.y; if (y.length > 2) {
+    const tEnd = wave.t0 + (y.length - 1) / wave.fs - 0.25, tStart = tEnd - 6;
+    const X = tt => (tt - tStart) / 6 * w, Y = v => h / 2 - v / 3.2 * (h * 0.45);
+    cx.strokeStyle = red; cx.lineWidth = 3; cx.lineJoin = "round"; cx.beginPath();
+    let started = false;
+    for (let i = 0; i < y.length; i++) { const tt = wave.t0 + i / wave.fs; if (tt < tStart || tt > tEnd) continue; const px = X(tt), py = Y(y[i] * 1.6); if (!started) { cx.moveTo(px, py); started = true; } else cx.lineTo(px, py); }
+    cx.stroke();
+    cx.fillStyle = red;
+    for (const b of wave.beats) { if (b < tStart || b > tEnd) continue; const i = Math.round((b - wave.t0) * wave.fs); if (i < 0 || i >= y.length) continue; cx.beginPath(); cx.arc(X(b), Math.max(7, Y(y[i] * 1.6) - 12), 5, 0, Math.PI * 2); cx.fill(); }
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+$("start").addEventListener("click", () => begin("back"));
+$("front").addEventListener("click", () => begin("front"));
+$("stop").addEventListener("click", () => { stopAll(); status("Stopped."); });
+$("tick").addEventListener("click", () => { tickOn = !tickOn; $("tick").setAttribute("aria-pressed", String(tickOn)); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && running) { stopAll(); status("Paused while the page was hidden. Tap Start again."); } });
+loadBlood().catch(e => status("Could not load the Blood module: " + e));
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,46 @@
+namespace hr
+
+/// Average colour of one camera frame, and whether it looks like a fingertip.
+@derive(Copy)
+pub struct Frame {
+    pub red: f64
+    pub green: f64
+    pub blue: f64
+    /// Spread of red across the frame; a fingertip is nearly even.
+    pub red_spread: f64
+    pub finger: bool
+}
+
+/// Read raw RGBA pixels (4 bytes each) and sum them up.
+pub fn frame_stats(rgba: [u8]) -> Frame {
+    let n = rgba.len() / 4
+    if n == 0 { return Frame { red: 0.0, green: 0.0, blue: 0.0, red_spread: 0.0, finger: false } }
+    let r: f64 = 0.0
+    let g: f64 = 0.0
+    let b: f64 = 0.0
+    let rr: f64 = 0.0
+    for i in 0..n {
+        let rv = rgba[4 * i].to_f64()
+        r += rv
+        rr += rv * rv
+        g += rgba[4 * i + 1].to_f64()
+        b += rgba[4 * i + 2].to_f64()
+    }
+    let k = n.to_f64()
+    let red = r / k
+    let green = g / k
+    let blue = b / k
+    let var = std.f64.max(rr / k - red * red, 0.0)
+    let red_spread = std.f64.sqrt(var)
+    // Lit by the torch (or room light, dimmer), a fingertip is red-dominant and even.
+    let finger = red > 20.0 && red > 1.4 * green && red > 1.4 * blue && red_spread < 0.35 * red + 8.0
+    Frame { red, green, blue, red_spread, finger }
+}
+
+/// Camera version: try the red and the green channel, keep the cleaner one.
+/// Red can clip at 255 under a strong torch; green then often still carries the pulse.
+pub fn estimate_rg(times: [f64], red: [f64], green: [f64]) -> (Reading, bool) {
+    let a = estimate(times, red)
+    let b = estimate(times, green)
+    if b.quality > a.quality + 0.05 { (b, true) } else { (a, false) }
+}

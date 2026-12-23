@@ -1,0 +1,30 @@
+namespace hr
+
+/// The number to show: median of the last (up to) 5 good readings.
+/// A reading is good when its quality is at least `min_q`. Readings older than a
+/// 5-second gap with no good reading are forgotten. Needs 2 good readings; else 0.
+pub fn settle(times: [f64], bpms: [f64], quals: [f64], now: f64, min_q: f64) -> f64 {
+    let n = std.num.min(times.len(), std.num.min(bpms.len(), quals.len()))
+    let keep: Vec<f64> = []
+    let newer = now
+    let i = n
+    while i > 0 && keep.len() < 5 {
+        i -= 1
+        if bpms[i] <= 0.0 || quals[i] < min_q { continue }
+        if newer - times[i] > 5.0 { break }
+        keep.push(bpms[i])
+        newer = times[i]
+    }
+    if keep.len() < 2 { return 0.0 }
+    median(keep.view_of())
+}
+
+test "settle takes the middle of recent good readings" {
+    let s = settle([1.0, 2.0, 3.0, 4.0], [70.0, 140.0, 72.0, 71.0], [0.9, 0.1, 0.8, 0.7], 4.5, 0.4)
+    assert s == 71.0
+}
+
+test "settle forgets after a long gap" {
+    let s = settle([1.0, 2.0, 9.0], [70.0, 71.0, 72.0], [0.9, 0.9, 0.9], 9.5, 0.4)
+    assert s == 0.0
+}
