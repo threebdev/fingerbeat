@@ -2,13 +2,17 @@
 
 See your pulse with your phone camera: **https://fingerbeat.threeb.dev**
 
+[![Screen recording of Fingerbeat finding a fingertip and showing about 84 beats per minute](docs/demo.gif)](https://fingerbeat.threeb.dev)
+
+*A real reading, recorded with an earlier version of the page.*
+
 Rest a fingertip on the back camera and the page shows your heart rate and a live pulse wave. The heart rate maths is written in [Blood](https://github.com/anomalyco/blood), an early pre-alpha language, and compiled to WebAssembly. JavaScript only opens the camera and draws the result. Camera frames are processed on the phone and are not uploaded.
 
 **Not for medical use.** This is a demo for adults, not a medical device.
 
 ## Files
 
-- `site/index.html`: the whole page as published, with the WebAssembly inside it. Open it over https or localhost.
+- `site/index.html`: the whole page as published, with the WebAssembly inside it. `site/demo.mp4` and `site/demo.jpg` are the demo recording shown on it. Open it over https or localhost.
 - `hr.wasm`: the compiled Blood module (26 KB, no imports).
 - `blood/`: the Blood source.
   - `core.blood`: the beat finder (resampling, band-pass filter, beat period, beats, movement, signal quality).

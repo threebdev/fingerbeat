@@ -39,6 +39,9 @@ canvas#wave{width:100%;flex:1;min-height:170px;display:block}
 .wavecap{font-size:13px;color:var(--soft);display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
 .controls{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0 12px}
 button{font:600 16px/1 "Instrument Sans",sans-serif;min-height:48px;padding:0 20px;border-radius:24px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+.demo{margin:24px 0 0;max-width:340px}
+.demo video{display:block;width:100%;height:auto;border-radius:20px;background:#0d0907;cursor:pointer}
+.demo figcaption{font-size:14px;color:var(--soft);margin-top:8px}
 .gh{display:inline-flex;align-items:center;font-weight:600;line-height:1;min-height:48px;padding:0 20px;border-radius:24px;border:2px solid var(--ink);color:var(--ink);text-decoration:none;margin-top:16px}
 .gh:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 button.main{background:var(--ink);color:var(--bg)}
@@ -63,7 +66,7 @@ footer{margin:24px 0 8px;font-size:13px;color:var(--soft)}
 footer a{color:inherit}
 body.lamp{background:#fff;color:#141010;--bg:#fff;--ink:#141010;--soft:#6d6260;--panel:#f4efed;--line:#e2d9d6}
 body.lamp .how,body.lamp .tests,body.lamp details{opacity:.35}
-video{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+#v{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 @media(prefers-reduced-motion:reduce){#heart{transition:none}}
 </style>
 </head>
@@ -110,6 +113,11 @@ video{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
   <div><h2>JavaScript only carries</h2><p>Opens the camera and flash, copies each tiny 40 × 30 frame into Blood's memory, and draws what Blood returns. No server: everything stays on the phone.</p></div>
   <div><h2>One clean core</h2><p>The beat finder takes any light samples with timestamps, so the same Blood code can later read a finger-clip sensor such as the MAX30102.</p></div>
 </section>
+
+<figure class="demo">
+  <video id="demo" src="demo.mp4" poster="demo.jpg" width="720" height="900" preload="none" muted loop playsinline aria-label="Screen recording: the page finds a fingertip, reads the pulse and shows about 84 beats per minute"></video>
+  <figcaption>A real reading, recorded on a phone with an earlier version of this page. Tap to pause.</figcaption>
+</figure>
 
 <section class="tests">
   <h2>How close it got in tests</h2>
@@ -704,6 +712,14 @@ $("stop").addEventListener("click", () => { stopAll(); status("Stopped."); });
 $("tick").addEventListener("click", () => { tickOn = !tickOn; $("tick").setAttribute("aria-pressed", String(tickOn)); });
 document.addEventListener("visibilitychange", () => { if (document.hidden && running) { stopAll(); status("Paused while the page was hidden. Tap Start again."); } });
 loadBlood().catch(e => status("Could not load the Blood module: " + e));
+}
+{
+const demo = document.getElementById("demo"), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let paused = calm;
+const play = () => demo.play().catch(() => { demo.controls = true; });
+if (calm) demo.controls = true;
+else demo.addEventListener("click", () => { paused = !demo.paused; paused ? demo.pause() : play(); });
+new IntersectionObserver(([e]) => { if (e.isIntersecting && !paused) play(); else if (!e.isIntersecting) demo.pause(); }, { threshold: 0.25 }).observe(demo);
 }
 </script>
 </body>
