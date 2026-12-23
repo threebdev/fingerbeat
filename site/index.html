@@ -70,7 +70,7 @@ footer{margin:24px 0 8px;font-size:13px;color:var(--soft)}
 footer a{color:inherit}
 body.lamp{background:#fff;color:#141010;--bg:#fff;--ink:#141010;--soft:#6d6260;--panel:#f4efed;--line:#e2d9d6}
 body.lamp .works,body.lamp .tests,body.lamp details{opacity:.35}
-#v{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+#v{position:fixed;left:0;bottom:0;width:40px;height:30px;opacity:.01;pointer-events:none}
 @media(prefers-reduced-motion:reduce){#heart{transition:none}}
 </style>
 </head>
@@ -541,7 +541,7 @@ const f64 = (p, n) => new Float64Array(E.memory.buffer, p, n);
 function put(p, arr) { f64(p, arr.length).set(arr); }
 
 // ---- state ----
-let mode = null, stream = null, track = null, running = false, torchOn = false;
+let mode = null, stream = null, track = null, running = false, runId = 0, torchOn = false;
 let T = [], R = [], G = [], fingerOffSince = 0, startedAt = 0;
 let readings = { t: [], b: [], q: [] }, lastAnalyze = 0, lastBeat = 0, shown = 0;
 let wave = { y: [], t0: 0, fs: 30, beats: [] }, lastMedia = -1;
@@ -565,6 +565,7 @@ function addSample(t, r, g, finger) {
     return;
   }
   fingerOffSince = 0;
+  if (T.length && t <= T[T.length - 1]) return;
   T.push(t); R.push(r); G.push(g);
   while (T.length && (t - T[0] > 10 || T.length > CAP)) { T.shift(); R.shift(); G.shift(); }
   if (t - lastAnalyze >= 0.25) { lastAnalyze = t; analyze(t); }
@@ -615,16 +616,25 @@ function grab(t) {
 
   addSample(t, f[0], f[1], f[4] > 0.5);
 }
-function loopRVFC(_, meta) {
-  if (!running) return;
-  const t = meta && meta.mediaTime !== undefined ? meta.mediaTime : performance.now() / 1000;
-  grab(t);
-  video.requestVideoFrameCallback(loopRVFC);
+// Safari reports mediaTime as 0 for every camera frame, so compare the first two
+// frames, pick a clock that moves, and keep to it for the whole reading.
+function loopRVFC(run) {
+  let first = null, clock = null;
+  const step = (now, meta) => {
+    if (!running || run !== runId) return;
+    if (first === null) first = meta.mediaTime;
+    else {
+      if (!clock) clock = meta.mediaTime > first ? m => m.mediaTime : meta.captureTime > 0 ? m => m.captureTime / 1000 : (m, n) => n / 1000;
+      grab(clock(meta, now));
+    }
+    video.requestVideoFrameCallback(step);
+  };
+  video.requestVideoFrameCallback(step);
 }
-function loopRAF() {
-  if (!running) return;
+function loopRAF(run) {
+  if (!running || run !== runId) return;
   if (video.currentTime !== lastMedia) { lastMedia = video.currentTime; grab(performance.now() / 1000); }
-  requestAnimationFrame(loopRAF);
+  requestAnimationFrame(() => loopRAF(run));
 }
 
 async function tryTorch(tr) {
@@ -672,7 +682,7 @@ function stopAll() {
 
 async function begin(which) {
   if (!E) { status("Loading…"); await loadBlood(); }
-  stopAll(); resetSignal(); mode = which; lastBeat = 0;
+  stopAll(); resetSignal(); mode = which; lastBeat = 0; lastAnalyze = 0; fingerOffSince = 0;
   if (!ctxA) { try { ctxA = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
   if (ctxA && ctxA.state === "suspended") ctxA.resume().catch(() => {});
   $(which === "back" ? "start" : which).setAttribute("aria-pressed", "true");
@@ -685,7 +695,8 @@ async function begin(which) {
     running = true;
     if (which === "back" && !torch) status("The flash didn't turn on. Still reading: cover the back camera and face a bright light, or use the front camera button.");
     else status(which === "front" ? "Cover the front camera with your fingertip." : "Rest your fingertip lightly over the back camera.");
-    if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(loopRVFC); else requestAnimationFrame(loopRAF);
+    runId++; // ends any loop left from an earlier Start
+    if (video.requestVideoFrameCallback) loopRVFC(runId); else loopRAF(runId);
   } catch (e) {
     stopAll();
     status(e && e.name === "NotAllowedError"
