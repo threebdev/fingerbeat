@@ -39,6 +39,8 @@ canvas#wave{width:100%;flex:1;min-height:170px;display:block}
 .wavecap{font-size:13px;color:var(--soft);display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
 .controls{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0 12px}
 button{font:600 16px/1 "Instrument Sans",sans-serif;min-height:48px;padding:0 20px;border-radius:24px;border:2px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+.gh{display:inline-flex;align-items:center;font-weight:600;line-height:1;min-height:48px;padding:0 20px;border-radius:24px;border:2px solid var(--ink);color:var(--ink);text-decoration:none;margin-top:16px}
+.gh:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 button.main{background:var(--ink);color:var(--bg)}
 button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 button[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
@@ -100,6 +102,8 @@ video{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 
 
 
+
+<a class="gh" href="https://github.com/threebdev/fingerbeat">See the code on GitHub</a>
 
 <section class="how">
   <div class="blood"><h2>Blood does the thinking</h2><p>Reads raw camera pixels, picks red or green light, evens out the frame timing, filters to the heartbeat band, finds the beat period, marks each beat, ignores movement, scores the signal and settles the number you see.</p></div>
