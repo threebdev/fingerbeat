@@ -22,6 +22,7 @@ header{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;justify-con
 h1{font:800 clamp(32px,7vw,52px)/1.05 "Sofia Sans Condensed",sans-serif;margin:8px 0 0}
 .warn{font-size:14px;color:var(--soft);margin:0}
 .warn b{color:var(--red)}
+.intro{font-size:18px;line-height:1.45;max-width:38em;margin:12px 0 0}
 .stage{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:16px}
 @media(min-width:860px){.stage{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}}
 .meter{background:var(--red);color:#fff;border-radius:20px;padding:20px;display:flex;flex-direction:column;justify-content:space-between;min-height:300px;position:relative;overflow:hidden}
@@ -47,7 +48,10 @@ button{font:600 16px/1 "Instrument Sans",sans-serif;min-height:48px;padding:0 20
 button.main{background:var(--ink);color:var(--bg)}
 button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 button[aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
-.how{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:24px}
+.works{margin-top:32px}
+.works>h2{font:800 30px/1.05 "Sofia Sans Condensed",sans-serif;margin:0}
+.works>p{max-width:44em;margin:16px 0 0}.works a{color:inherit}
+.how{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:14px}
 @media(min-width:760px){.how{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .how div{border-top:3px solid var(--line);padding-top:10px}
 .how div.blood{border-color:var(--red)}
@@ -65,7 +69,7 @@ pre{background:var(--panel);padding:12px;border-radius:12px;font-size:13px;line-
 footer{margin:24px 0 8px;font-size:13px;color:var(--soft)}
 footer a{color:inherit}
 body.lamp{background:#fff;color:#141010;--bg:#fff;--ink:#141010;--soft:#6d6260;--panel:#f4efed;--line:#e2d9d6}
-body.lamp .how,body.lamp .tests,body.lamp details{opacity:.35}
+body.lamp .works,body.lamp .tests,body.lamp details{opacity:.35}
 #v{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 @media(prefers-reduced-motion:reduce){#heart{transition:none}}
 </style>
@@ -76,6 +80,7 @@ body.lamp .how,body.lamp .tests,body.lamp details{opacity:.35}
   <h1>Your pulse, read by Blood</h1>
   <p class="warn"><b>Not for medical use.</b> A show-and-tell demo for adults.</p>
 </header>
+<p class="intro">Check your heart rate with your phone. Rest a fingertip on the back camera and, in about 10 seconds, this page shows your beats per minute and draws your pulse as it happens.</p>
 
 <div class="controls">
   <button id="start" class="main">Start with back camera</button>
@@ -106,13 +111,19 @@ body.lamp .how,body.lamp .tests,body.lamp details{opacity:.35}
 
 
 
+<section class="works">
+  <h2>How it works</h2>
+  <div class="how">
+    <div class="blood"><h2>Light shines through your finger</h2><p>Your phone's flash, or a bright room, lights up your fingertip. The camera sees it as a red glow.</p></div>
+    <div class="blood"><h2>Each heartbeat dims it a little</h2><p>Every beat pushes fresh blood into your fingertip. More blood soaks up more light, so the glow dips slightly.</p></div>
+    <div class="blood"><h2>The page counts the dips</h2><p>It measures the brightness about 30 times a second, ignores movement, finds each beat and works out your heart rate.</p></div>
+  </div>
+  <p>All the heart rate maths is written in <a href="https://github.com/anomalyco/blood">Blood</a>, a new programming language, and compiled to WebAssembly so it runs in your browser. JavaScript only opens the camera and draws the result. Your camera video stays on your phone and is never uploaded.</p>
+  <p>The same Blood code is built to take readings from a finger-clip sensor such as the MAX30102 later on.</p>
+</section>
+
 <a class="gh" href="https://github.com/threebdev/fingerbeat">See the code on GitHub</a>
 
-<section class="how">
-  <div class="blood"><h2>Blood does the thinking</h2><p>Reads raw camera pixels, picks red or green light, evens out the frame timing, filters to the heartbeat band, finds the beat period, marks each beat, ignores movement, scores the signal and settles the number you see.</p></div>
-  <div><h2>JavaScript only carries</h2><p>Opens the camera and flash, copies each tiny 40 × 30 frame into Blood's memory, and draws what Blood returns. No server: everything stays on the phone.</p></div>
-  <div><h2>One clean core</h2><p>The beat finder takes any light samples with timestamps, so the same Blood code can later read a finger-clip sensor such as the MAX30102.</p></div>
-</section>
 
 <figure class="demo">
   <video id="demo" data-src="demo.mp4" poster="demo.jpg" width="720" height="900" preload="none" muted loop playsinline aria-label="Screen recording: the page finds a fingertip, reads the pulse and shows about 84 beats per minute"></video>
