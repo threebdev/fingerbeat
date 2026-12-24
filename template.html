@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Your pulse, read by your phone's camera</title>
-<meta name="description" content="Put your fingertip on your phone camera and watch your pulse. The beat finding is written in Blood, an early pre-alpha programming language, compiled to WebAssembly. Not for medical use.">
+<meta name="description" content="Put your fingertip on your phone camera, or look at the front camera, and watch your pulse. The beat finding is written in Blood, an early pre-alpha programming language, compiled to WebAssembly. Not for medical use.">
 <meta property="og:title" content="Your pulse, read by your phone's camera">
-<meta property="og:description" content="Fingertip on the phone camera, flash on: live heart rate and pulse wave, with the maths in the Blood programming language. Not for medical use.">
+<meta property="og:description" content="Fingertip on the phone camera, or your face in front of it: live heart rate and pulse wave, with the maths in the Blood programming language. Not for medical use.">
 <meta name="theme-color" content="#d8211c">
-<meta name="claude:search" content="A phone web page that reads your pulse from a fingertip held over the camera with the flash on. It shows a large beats-per-minute number, a beating heart and a live pulse wave. The beat finding runs in WebAssembly compiled from the Blood programming language. A fingertip pulse meter, a camera heart rate monitor, a PPG demo.">
+<meta name="claude:search" content="A phone web page that reads your pulse from a fingertip held over the camera, or from your face with the front camera. It shows a large beats-per-minute number, a beating heart and a live pulse wave. The beat finding runs in WebAssembly compiled from the Blood programming language. A fingertip pulse meter, a camera heart rate monitor, a PPG demo.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@700;800&family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -70,6 +70,11 @@ footer{margin:24px 0 8px;font-size:13px;color:var(--soft)}
 footer a{color:inherit}
 body.lamp{background:#fff;color:#141010;--bg:#fff;--ink:#141010;--soft:#6d6260;--panel:#f4efed;--line:#e2d9d6}
 body.lamp .works,body.lamp .tests,body.lamp details{opacity:.35}
+.mirror{position:relative;height:clamp(230px,38vh,400px);border-radius:20px;overflow:hidden;background:#0d0907;grid-column:1/-1}
+.mirror[hidden]{display:none}
+.mirror video,.mirror canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.mirror p{position:absolute;left:12px;right:12px;bottom:10px;margin:0;color:#fff;font-size:13px;text-shadow:0 0 6px #000,0 0 2px #000}
+.facing .meter{min-height:230px}.facing #status{min-height:1.5em}
 #v{position:fixed;left:0;bottom:0;width:40px;height:30px;opacity:.01;pointer-events:none}
 @media(prefers-reduced-motion:reduce){#heart{transition:none}}
 </style>
@@ -80,22 +85,28 @@ body.lamp .works,body.lamp .tests,body.lamp details{opacity:.35}
   <h1>Your pulse, read by your phone's camera</h1>
   <p class="warn"><b>Not for medical use.</b> A show-and-tell demo for adults. Made with Blood, a new programming language.</p>
 </header>
-<p class="intro">Check your heart rate with your phone. Rest a fingertip on the back camera and, in about 10 seconds, this page shows your beats per minute and draws your pulse as it happens.</p>
+<p class="intro">Check your heart rate with your phone. Rest a fingertip on the back camera, or just look at the front camera, and in about 10 to 15 seconds this page shows your beats per minute and draws your pulse as it happens.</p>
 
 <div class="controls">
   <button id="start" class="main">Start with back camera</button>
   <button id="front">Use front camera</button>
+  <button id="face">Use my face</button>
   <button id="stop">Stop</button>
   <button id="tick" aria-pressed="true">Beat sound</button>
 </div>
 
 <section class="stage" id="stage">
+  <div class="mirror" id="mirror" hidden>
+    <video id="fv" playsinline muted aria-label="Your face, from the front camera"></video>
+    <canvas id="marks" aria-hidden="true"></canvas>
+    <p>It reads the colour of your forehead and cheeks.</p>
+  </div>
   <div class="meter" aria-live="polite">
     <div class="row">
       <svg id="heart" viewBox="0 0 100 92" aria-hidden="true"><path fill="#fff" d="M50 90 C 10 60 0 42 0 26 C 0 11 12 0 26 0 C 37 0 45 6 50 15 C 55 6 63 0 74 0 C 88 0 100 11 100 26 C 100 42 90 60 50 90 Z"/></svg>
       <div><span id="bpm">--</span> <span class="unit">BPM</span></div>
     </div>
-    <p id="status">Tap Start, then rest your fingertip lightly over the camera.</p>
+    <p id="status">Tap Start and rest your fingertip lightly over the back camera, or tap Use my face.</p>
     <div>
       <div class="bar"><i id="qbar"></i></div>
       <div class="barlabel"><span>Signal strength</span></div>
@@ -112,17 +123,28 @@ body.lamp .works,body.lamp .tests,body.lamp details{opacity:.35}
 
 
 <section class="works">
+  <h2>How to use it</h2>
+  <div class="how">
+    <div><h2>Finger, back camera</h2><p>Rest a fingertip lightly over the back camera and keep still. This is the steadier way.</p></div>
+    <div><h2>Finger, front camera</h2><p>If the flash gets in the way, cover the front camera instead. The white screen is the light.</p></div>
+    <div><h2>Your face</h2><p>Hold the phone at arm's length in even light, look at it, and don't talk or move. White boxes show the skin it reads.</p></div>
+  </div>
+</section>
+
+<section class="works">
   <h2>How it works</h2>
   <div class="how">
     <div class="blood"><h2>Light shines through your finger</h2><p>Your phone's flash, or a bright room, lights up your fingertip. The camera sees it as a red glow.</p></div>
     <div class="blood"><h2>Each heartbeat dims it a little</h2><p>Every beat pushes fresh blood into your fingertip. More blood soaks up more light, so the glow dips slightly.</p></div>
     <div class="blood"><h2>The page counts the dips</h2><p>It measures the brightness about 30 times a second, ignores movement, finds each beat and works out your heart rate.</p></div>
   </div>
+  <p><b>With your face:</b> the same thing happens in your skin, only far fainter. Each beat changes its colour by about a tenth of a percent. The page finds your face, averages thousands of skin pixels on your forehead and cheeks, and mixes red, green and blue so that light and movement mostly cancel out. Two methods have to agree before it shows a number. If they don't, it shows none. It is newer than the finger reading and has not been measured on phones or on a wide range of skin tones yet.</p>
   <p>All the heart rate maths is written in <a href="https://github.com/anomalyco/blood">Blood</a>, a new programming language, and compiled to WebAssembly so it runs in your browser. JavaScript only opens the camera and draws the result. Your camera video stays on your phone and is never uploaded.</p>
   <p>The same Blood code is built to take readings from a finger-clip sensor such as the MAX30102 later on.</p>
 </section>
 
 <a class="gh" href="https://github.com/threebdev/fingerbeat">See the code on GitHub</a>
+
 
 
 <figure class="demo">
@@ -132,7 +154,7 @@ body.lamp .works,body.lamp .tests,body.lamp details{opacity:.35}
 
 <section class="tests">
   <h2>How close it got in tests</h2>
-  <p class="warn">Tested on recorded data: fingertip videos from the public MTHS set (iPhone, flash on), a 5-minute finger sensor recording with ECG, and made-up pulses.</p>
+  <p class="warn">Tested on recorded data: fingertip videos from the public MTHS set (iPhone, flash on), face recordings from the UBFC-rPPG research set, a 5-minute finger sensor recording with ECG, and made-up pulses.</p>
   <div class="rows" id="testrows"></div>
 </section>
 
@@ -141,7 +163,7 @@ body.lamp .works,body.lamp .tests,body.lamp details{opacity:.35}
   <pre><code id="src">__BLOOD_SRC__</code></pre>
 </details>
 
-<footer>Blood is an early pre-alpha language (MIT licence): <a href="https://github.com/anomalyco/blood">github.com/anomalyco/blood</a>. Compiled with Blood 0.0.19 to a __WASM_KB__ KB WebAssembly module. Phone cameras miss beats when the finger moves or presses too hard; this page is a demo, not a medical device.</footer>
+<footer>Blood is an early pre-alpha language (MIT licence): <a href="https://github.com/anomalyco/blood">github.com/anomalyco/blood</a>. Compiled with Blood 0.0.19 to a __WASM_KB__ KB WebAssembly module. Phone cameras miss beats when the finger moves or presses too hard; this page is a demo, not a medical device. The face finder is <a href="https://github.com/nenadmarkus/pico">pico</a> by Nenad Markus (MIT licence), ported to Blood.</footer>
 </main>
 <video id="v" playsinline muted></video>
 <span id="inkred" style="color:var(--red);display:none"></span><span id="inkline" style="color:var(--line);display:none"></span>
@@ -149,8 +171,10 @@ body.lamp .works,body.lamp .tests,body.lamp details{opacity:.35}
 <script>
 {
 const WASM_B64 = "__WASM_B64__";
+const TREES_B64 = "__TREES_B64__"; // the face finder's decision trees (pico, MIT, (c) 2013 Nenad Markus)
 const TESTS = [
   ["Phone camera, 62 adults", 5.0, "bpm average error vs a pulse oximeter; 78% of numbers shown were within 5 bpm; a number was on screen 72% of the time"],
+  ["Face, 21 adults", 1.4, "bpm average error vs a pulse oximeter, sitting still in front of a webcam; 96% of numbers shown were within 5 bpm; a number was on screen 89% of the time. This tested the pulse maths on whole-face colours, not the face finder. Not yet measured on phones or on a wide range of skin tones"],
   ["Finger sensor vs ECG", 2.1, "bpm average error over 5 minutes; 92% within 5 bpm"],
   ["Made-up clean pulses", 0.1, "bpm average error from 40 to 180 bpm"],
 ];
@@ -169,6 +193,9 @@ async function loadBlood() {
   P.stats = E.blood_alloc(128, 16) >>> 0;
   P.px = E.blood_alloc(40 * 30 * 4, 16) >>> 0;
   P.frame = E.blood_alloc(64, 16) >>> 0;
+  P.b = E.blood_alloc(CAP * 8, 16) >>> 0;
+  P.face = E.blood_alloc(64, 16) >>> 0;
+  P.area = E.blood_alloc(96, 16) >>> 0;
 }
 const f64 = (p, n) => new Float64Array(E.memory.buffer, p, n);
 function put(p, arr) { f64(p, arr.length).set(arr); }
@@ -181,7 +208,7 @@ let wave = { y: [], t0: 0, fs: 30, beats: [] }, lastMedia = -1;
 let ctxA = null, tickOn = true;
 const small = document.createElement("canvas"); small.width = 40; small.height = 30;
 const sctx = small.getContext("2d", { willReadFrequently: true });
-const video = $("v");
+let video = $("v");
 
 function status(s) { $("status").textContent = s; }
 function resetSignal() { T = []; R = []; G = []; readings = { t: [], b: [], q: [] }; wave = { y: [], t0: 0, fs: 30, beats: [] }; shown = 0; $("bpm").textContent = "--"; }
@@ -249,6 +276,93 @@ function grab(t) {
 
   addSample(t, f[0], f[1], f[4] > 0.5);
 }
+// ---- face mode ----
+const big = document.createElement("canvas"), bctx = big.getContext("2d", { willReadFrequently: true });
+let B = [], face = null, faceLost = 0, faceN = 0, track3 = [], hist = { t: [], b: [], g: [] }, turn = 0, treesN = 0, bigP = 0, bigN = 0;
+function resetFace() { resetSignal(); B = []; face = new Array(8).fill(0); faceLost = 0; faceN = 0; track3 = []; hist = { t: [], b: [], g: [] }; turn = 0; }
+
+function grabFace(t) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) return;
+  const k = Math.min(1, 240 / Math.min(vw, vh)), w = Math.round(vw * k / 2) * 2, h = Math.round(vh * k / 2) * 2;
+  if (big.width !== w || big.height !== h) { big.width = w; big.height = h; bigN = w * h * 4; bigP = E.blood_alloc(bigN, 16) >>> 0; face = new Array(8).fill(0); }
+  if (!P.trees) {
+    const trees = Uint8Array.from(atob(TREES_B64), c => c.charCodeAt(0));
+    treesN = trees.length; P.trees = E.blood_alloc(treesN, 16) >>> 0;
+    new Uint8Array(E.memory.buffer, P.trees, treesN).set(trees);
+  }
+  bctx.drawImage(video, 0, 0, w, h);
+  new Uint8Array(E.memory.buffer, bigP, bigN).set(bctx.getImageData(0, 0, w, h).data);
+  if (T.length && t <= T[T.length - 1]) return;
+  if (faceN++ % 3 === 0) { // the face moves slowly, so look for it in every third frame
+    put(P.face, face);
+    if (E.hr_face_find(bigP, bigN, P.trees, treesN, w, h, P.face, 8)) {
+      face = Array.from(f64(P.face, 8)); faceLost = 0;
+      track3.push([t, face[0], face[1], face[2]]);
+    } else { face[3] = 0; if (!faceLost) faceLost = t; }
+    while (track3.length && t - track3[0][0] > 2) track3.shift();
+  }
+  if (!face[7] || (faceLost && t - faceLost > 1)) {
+    if (T.length) resetFace();
+    marks(w, h, false);
+    status("No face seen. Hold the phone at arm's length and look at it.");
+    $("qbar").style.width = "0";
+    return;
+  }
+  put(P.face, face);
+  E.hr_face_colour(bigP, bigN, w, h, P.face, 8, P.frame, 7);
+  const c = Array.from(f64(P.frame, 7));
+  marks(w, h, true);
+  if (!c[3]) return;
+  T.push(t); R.push(c[0]); G.push(c[1]); B.push(c[2]);
+  while (T.length && (t - T[0] > 12 || T.length > CAP)) { T.shift(); R.shift(); G.shift(); B.shift(); }
+  if (t - lastAnalyze >= 0.25) { lastAnalyze = t; analyzeFace(t, c[6]); }
+}
+
+function analyzeFace(now, advice) {
+  const n = T.length;
+  if (n < 60) { status("Face found. Keep still…"); return; }
+  put(P.t, T); put(P.r, R); put(P.g, G); put(P.b, B);
+  const nw = E.hr_face_pulse(P.t, n, P.r, n, P.g, n, P.b, n, P.wave, CAP, P.beats, CAP, P.stats, 14);
+  const s = Array.from(f64(P.stats, 14)), good = s[13] > 0.5;
+  wave = { y: Array.from(f64(P.wave, nw)), t0: s[5], fs: s[6], beats: good ? Array.from(f64(P.beats, s[4] | 0)) : [] };
+  const m = track3.length;
+  put(P.t, track3.map(x => x[1])); put(P.r, track3.map(x => x[2])); put(P.g, track3.map(x => x[3]));
+  const moving = E.hr_face_moving(P.t, m, P.r, m, P.g, m) > 0;
+  if (turn++ % 2 === 0) { // one reading every half second
+    hist.t.push(now); hist.b.push(s[8]); hist.g.push(good && !moving && !faceLost ? 1 : 0);
+    if (hist.t.length > 40) for (const k of ["t", "b", "g"]) hist[k].shift();
+  }
+  const l = hist.t.length;
+  put(P.ht, hist.t); put(P.hb, hist.b); put(P.hq, hist.g);
+  shown = E.hr_face_settle(P.ht, l, P.hb, l, P.hq, l, now);
+  $("bpm").textContent = shown > 0 ? Math.round(shown) : "--";
+  $("qbar").style.width = Math.round(s[12] * 100) + "%";
+  const span = T[n - 1] - T[0];
+  if (moving) status("Hold still, your face moved.");
+  else if (advice === 3) status("Come a little closer.");
+  else if (advice === 1) status("Too dark. Face a window or a lamp.");
+  else if (advice === 2) status("Too bright. Move out of the direct light.");
+  else if (span < 11.5 && shown === 0) status(`Reading your pulse… ${Math.max(1, Math.ceil(12 - span))} s`);
+  else if (shown === 0) status("No clear pulse yet. Keep still, face the light, and don't talk.");
+  else status("Got it. Keep still and look at the phone.");
+  const latest = wave.beats.length ? wave.beats[wave.beats.length - 1] : 0;
+  if (latest > lastBeat + 0.25) { lastBeat = latest; if (shown > 0) beat(); }
+}
+
+// Outline the areas being read. The picture is cropped to fill its box, so match that.
+function marks(w, h, on) {
+  const c = $("marks"), x = c.getContext("2d"), d = window.devicePixelRatio || 1, cw = c.clientWidth, ch = c.clientHeight;
+  if (c.width !== Math.round(cw * d) || c.height !== Math.round(ch * d)) { c.width = Math.round(cw * d); c.height = Math.round(ch * d); }
+  x.setTransform(d, 0, 0, d, 0, 0); x.clearRect(0, 0, cw, ch);
+  if (!on) return;
+  put(P.face, face);
+  E.hr_face_areas(P.face, 8, P.area, 12);
+  const a = f64(P.area, 12), k = Math.max(cw / w, ch / h), ox = (cw - w * k) / 2, oy = (ch - h * k) / 2;
+  x.strokeStyle = "#fff"; x.lineWidth = 2; x.globalAlpha = 0.9;
+  for (let i = 0; i < 12; i += 4) { x.beginPath(); x.rect(ox + a[i] * k, oy + a[i + 1] * k, (a[i + 2] - a[i]) * k, (a[i + 3] - a[i + 1]) * k); x.stroke(); }
+}
+
 // Safari reports mediaTime as 0 for every camera frame, so compare the first two
 // frames, pick a clock that moves, and keep to it for the whole reading.
 function loopRVFC(run) {
@@ -258,7 +372,7 @@ function loopRVFC(run) {
     if (first === null) first = meta.mediaTime;
     else {
       if (!clock) clock = meta.mediaTime > first ? m => m.mediaTime : meta.captureTime > 0 ? m => m.captureTime / 1000 : (m, n) => n / 1000;
-      grab(clock(meta, now));
+      (mode === "face" ? grabFace : grab)(clock(meta, now));
     }
     video.requestVideoFrameCallback(step);
   };
@@ -266,7 +380,7 @@ function loopRVFC(run) {
 }
 function loopRAF(run) {
   if (!running || run !== runId) return;
-  if (video.currentTime !== lastMedia) { lastMedia = video.currentTime; grab(performance.now() / 1000); }
+  if (video.currentTime !== lastMedia) { lastMedia = video.currentTime; (mode === "face" ? grabFace : grab)(performance.now() / 1000); }
   requestAnimationFrame(() => loopRAF(run));
 }
 
@@ -279,10 +393,11 @@ async function tryTorch(tr) {
   } catch (e) { return false; }
 }
 const camOpts = extra => ({ audio: false, video: Object.assign({ width: { ideal: 320 }, height: { ideal: 240 }, frameRate: { ideal: 30 } }, extra) });
+const faceOpts = { width: { ideal: 640 }, height: { ideal: 480 } };
 
 async function openCamera(which) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("nocam");
-  let s = await navigator.mediaDevices.getUserMedia(camOpts({ facingMode: { ideal: which === "front" ? "user" : "environment" } }));
+  let s = await navigator.mediaDevices.getUserMedia(camOpts(Object.assign({ facingMode: { ideal: which === "back" ? "environment" : "user" } }, which === "face" ? faceOpts : {})));
   let tr = s.getVideoTracks()[0];
   video.srcObject = s; await video.play();
   let torch = false;
@@ -309,24 +424,27 @@ function stopAll() {
   running = false;
   if (stream) stream.getTracks().forEach(x => x.stop());
   stream = null; track = null; video.srcObject = null;
-  document.body.classList.remove("lamp");
-  for (const b of ["start", "front"]) $(b).setAttribute("aria-pressed", "false");
+  document.body.classList.remove("lamp", "facing");
+  $("mirror").hidden = true;
+  for (const b of ["start", "front", "face"]) $(b).setAttribute("aria-pressed", "false");
 }
 
 async function begin(which) {
   if (!E) { status("Loading…"); await loadBlood(); }
-  stopAll(); resetSignal(); mode = which; lastBeat = 0; lastAnalyze = 0; fingerOffSince = 0;
+  stopAll(); resetFace(); mode = which; video = $(which === "face" ? "fv" : "v"); lastBeat = 0; lastAnalyze = 0; fingerOffSince = 0;
   if (!ctxA) { try { ctxA = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
   if (ctxA && ctxA.state === "suspended") ctxA.resume().catch(() => {});
   $(which === "back" ? "start" : which).setAttribute("aria-pressed", "true");
+  if (which === "face") { $("mirror").hidden = false; document.body.classList.add("facing"); }
   $("stage").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-  if (which === "front") document.body.classList.add("lamp");
+  if (which !== "back") document.body.classList.add("lamp"); // a white page lights the finger or face
   try {
     status("Opening the camera…");
     const torch = await openCamera(which);
     torchOn = torch;
     running = true;
     if (which === "back" && !torch) status("The flash didn't turn on. Still reading: cover the back camera and face a bright light, or use the front camera button.");
+    else if (which === "face") status("Look at the phone. Finding your face…");
     else status(which === "front" ? "Cover the front camera with your fingertip." : "Rest your fingertip lightly over the back camera.");
     runId++; // ends any loop left from an earlier Start
     if (video.requestVideoFrameCallback) loopRVFC(runId); else loopRAF(runId);
@@ -363,6 +481,7 @@ requestAnimationFrame(draw);
 
 $("start").addEventListener("click", () => begin("back"));
 $("front").addEventListener("click", () => begin("front"));
+$("face").addEventListener("click", () => begin("face"));
 $("stop").addEventListener("click", () => { stopAll(); status("Stopped."); });
 $("tick").addEventListener("click", () => { tickOn = !tickOn; $("tick").setAttribute("aria-pressed", String(tickOn)); });
 document.addEventListener("visibilitychange", () => { if (document.hidden && running) { stopAll(); status("Paused while the page was hidden. Tap Start again."); } });

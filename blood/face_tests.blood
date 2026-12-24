@@ -1,0 +1,94 @@
+namespace hr
+
+/// Made-up skin colours: a pulse of about half a percent in green, plus shared
+/// brightness swings (movement) of `sway` at 1.4 per second.
+priv fn fake_skin(bpm: f64, pulse: f64, sway: f64, seconds: f64, mut t: Vec<f64>, mut r: Vec<f64>, mut g: Vec<f64>, mut b: Vec<f64>) {
+    for i in 0..(seconds * 30.0).to_u64() {
+        let at = i.to_f64() / 30.0 + if i % 3 == 0 { 0.004 } else { -0.002 }
+        let p = pulse * std.f64.sin(std.f64.TAU * at * bpm / 60.0)
+        let light = 1.0 + sway * std.f64.sin(std.f64.TAU * at * 1.4)
+        t.push(at)
+        r.push(170.0 * light * (1.0 - 0.3 * p))
+        g.push(120.0 * light * (1.0 - 0.8 * p))
+        b.push(100.0 * light * (1.0 - 0.5 * p))
+    }
+}
+
+test "face: finds 72 bpm under brightness swings six times larger" {
+    let (t, r, g, b): (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) = ([], [], [], [])
+    fake_skin(72.0, 0.005, 0.03, 12.0, mut t, mut r, mut g, mut b)
+    let p = face_pulse(t.view_of(), r.view_of(), g.view_of(), b.view_of())
+    assert p.good
+    assert std.f64.abs(p.pos_bpm - 72.0) < 2.0
+    assert std.f64.abs(p.chrom_bpm - 72.0) < 2.0
+}
+
+test "face: brightness swings alone are not a pulse" {
+    let (t, r, g, b): (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) = ([], [], [], [])
+    fake_skin(72.0, 0.0, 0.03, 12.0, mut t, mut r, mut g, mut b)
+    assert !face_pulse(t.view_of(), r.view_of(), g.view_of(), b.view_of()).good
+}
+
+test "face: a colour-changing lamp is too strong to be a pulse" {
+    let (t, r, g, b): (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) = ([], [], [], [])
+    fake_skin(72.0, 0.08, 0.0, 12.0, mut t, mut r, mut g, mut b)
+    assert !face_pulse(t.view_of(), r.view_of(), g.view_of(), b.view_of()).good
+}
+
+test "face: under 8 seconds is never good" {
+    let (t, r, g, b): (Vec<f64>, Vec<f64>, Vec<f64>, Vec<f64>) = ([], [], [], [])
+    fake_skin(72.0, 0.005, 0.0, 6.0, mut t, mut r, mut g, mut b)
+    assert !face_pulse(t.view_of(), r.view_of(), g.view_of(), b.view_of()).good
+}
+
+test "face: settle needs readings that agree" {
+    let t: Vec<f64> = [1.0, 1.5, 2.0, 2.5, 3.0]
+    assert face_settle(t.view_of(), [70.0, 71.0, 72.0, 71.0, 70.0], [1.0, 1.0, 1.0, 1.0, 0.0], 3.0) == 71.0
+    assert face_settle(t.view_of(), [70.0, 71.0, 95.0, 71.0, 70.0], [1.0, 1.0, 1.0, 1.0, 1.0], 3.0) == 0.0
+    assert face_settle(t.view_of(), [70.0, 71.0, 72.0, 71.0, 70.0], [1.0, 0.0, 1.0, 0.0, 1.0], 3.0) == 0.0
+    assert face_settle(t.view_of(), [70.0, 71.0, 72.0, 71.0, 70.0], [1.0, 1.0, 1.0, 1.0, 1.0], 9.0) == 0.0
+}
+
+test "face: skin colour leaves out dark hair and glare" {
+    let px: Vec<u8> = []
+    for y in 0..100 {
+        for x in 0..100 {
+            // Rows 4 to 12 of the forehead are hair, a stripe on the cheek is glare.
+            let v: (u8, u8, u8) = if y < 12 { (20, 15, 12) } else { if x > 80 { (255, 255, 255) } else { (90, 60, 45) } }
+            px.push(v.0)
+            px.push(v.1)
+            px.push(v.2)
+            px.push(255)
+        }
+    }
+    let s = skin_colour(px.view_of(), 100, 100, Face { x: 50.0, y: 50.0, size: 100.0, score: 1.0 })
+    assert s.red == 90.0
+    assert s.green == 60.0
+    assert s.clipped > 0.0
+    assert picture_advice(s, Face { x: 50.0, y: 50.0, size: 20.0, score: 1.0 }, 100.0) == 3
+}
+
+test "face: wander is measured in face widths" {
+    assert wander([10.0, 20.0], [5.0, 5.0], [40.0, 40.0]) == 0.25
+}
+
+test "face: no trees, no face" {
+    let grey: Vec<u8> = []
+    for _i in 0..4800 {
+        grey.push(100)
+    }
+    assert find_face(grey.view_of(), 80, 60, [], .None).is_none()
+}
+
+test "face: a dim picture is brightened, a normal one is left alone" {
+    let dim: Vec<u8> = []
+    let fine: Vec<u8> = []
+    for i in 0..100 {
+        dim.push((i / 2).to_u8())
+        fine.push((2 * i + 40).to_u8())
+    }
+    brighten(mut dim)
+    brighten(mut fine)
+    assert dim[99] > 200
+    assert fine[99] == 238
+}

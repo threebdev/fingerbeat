@@ -1,0 +1,74 @@
+namespace hr
+
+/// Find or follow the face in an RGBA picture. `face` is kept by the caller between
+/// frames: [x, y, size, score] as found, then the same four made steady. Score 0
+/// means none yet. Returns 1 when a face is there.
+@export("hr_face_find") pub fn hr_face_find(rgba: [u8], trees: [u8], w: i32, h: i32, mut face: [f64]) -> i32 {
+    let (wu, hu) = (w.to_u64(), h.to_u64())
+    let grey = half_grey(rgba, wu, hu)
+    brighten(mut grey)
+    let last = Face { x: face[0] / 2.0, y: face[1] / 2.0, size: face[2] / 2.0, score: face[3] }
+    let hit = find_face(grey.view_of(), wu / 2, hu / 2, trees, if last.score > 0.0 { .Some(last) } else { .None })
+    let .Some(f) = hit else {
+        face[3] = 0.0
+        return 0
+    }
+    let now = Face { x: 2.0 * f.x, y: 2.0 * f.y, size: 2.0 * f.size, score: f.score }
+    let s = steady(Face { x: face[4], y: face[5], size: face[6], score: face[7] }, now)
+    let vals = [now.x, now.y, now.size, now.score, s.x, s.y, s.size, s.score]
+    for i in 0..std.num.min(face.len(), 8) {
+        face[i] = vals[i]
+    }
+    1
+}
+
+/// Skin colour at the steady face -> [red, green, blue, pixels, share, clipped, advice].
+@export("hr_face_colour") pub fn hr_face_colour(rgba: [u8], w: i32, h: i32, face: [f64], mut out: [f64]) -> i32 {
+    let f = Face { x: face[4], y: face[5], size: face[6], score: face[7] }
+    let s = skin_colour(rgba, w.to_u64(), h.to_u64(), f)
+    let advice = picture_advice(s, f, std.num.min(w, h).to_f64())
+    let vals = [s.red, s.green, s.blue, s.count, s.share, s.clipped, advice.to_f64()]
+    for i in 0..std.num.min(out.len(), vals.len()) {
+        out[i] = vals[i]
+    }
+    if s.count > 0.0 { 1 } else { 0 }
+}
+
+/// One window of skin colours -> stats, wave and beat times. `stats` starts like
+/// `hr_analyze` (its bpm and quality come from the beat finder), then
+/// pos_bpm, pos_purity, chrom_bpm, chrom_purity, strength, good. Returns wave length.
+@export("hr_face_pulse") pub fn hr_face_pulse(times: [f64], red: [f64], green: [f64], blue: [f64], mut wave: [f64], mut beats: [f64], mut stats: [f64]) -> i32 {
+    let p = face_pulse(times, red, green, blue)
+    let more = [p.pos_bpm, p.pos_purity, p.chrom_bpm, p.chrom_purity, p.strength, if p.good { 1.0 } else { 0.0 }]
+    for i in 0..more.len() {
+        if 8 + i < stats.len() {
+            stats[8 + i] = more[i]
+        }
+    }
+    write_out(p.beats, true, mut wave, mut beats, mut stats)
+}
+
+/// The number to put on screen (see `face_settle`), 0 for none.
+@export("hr_face_settle") pub fn hr_face_settle(times: [f64], bpms: [f64], goods: [f64], now: f64) -> f64 {
+    face_settle(times, bpms, goods, now)
+}
+
+/// 1 when the face moved too much over these positions to trust the colours.
+@export("hr_face_moving") pub fn hr_face_moving(xs: [f64], ys: [f64], sizes: [f64]) -> i32 {
+    if wander(xs, ys, sizes) > 0.6 { 1 } else { 0 }
+}
+
+/// Corners of the three areas being read, for drawing: left, top, right, bottom of
+/// each, in picture pixels.
+@export("hr_face_areas") pub fn hr_face_areas(face: [f64], mut out: [f64]) -> i32 {
+    let k: u64 = 0
+    for a in areas() {
+        for i in 0..4 {
+            if k < out.len() {
+                out[k] = a[i] * face[6] + if i % 2 == 0 { face[4] } else { face[5] }
+            }
+            k += 1
+        }
+    }
+    3
+}

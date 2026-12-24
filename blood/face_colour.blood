@@ -1,0 +1,90 @@
+namespace hr
+
+/// Average skin colour of the forehead and cheeks in one frame.
+@derive(Copy)
+pub struct Skin {
+    pub red: f64
+    pub green: f64
+    pub blue: f64
+    /// How many pixels were used, and which share of the areas looked at.
+    pub count: f64
+    pub share: f64
+    /// Share of pixels so bright that the camera clipped them.
+    pub clipped: f64
+}
+
+/// The areas to read, as (left, top, right, bottom) in face sizes from the centre:
+/// forehead, then the two cheeks. Eyes, mouth and most beards stay out.
+priv fn areas() -> [[f64; 4]; 3] {
+    [[-0.24, -0.46, 0.24, -0.24], [-0.34, -0.02, -0.12, 0.2], [0.12, -0.02, 0.34, 0.2]]
+}
+
+/// Read the skin colour. Hair, glasses and glare are left out by brightness:
+/// only pixels near the middle brightness of the area count, so the same rule
+/// works for dark and light skin.
+pub fn skin_colour(rgba: [u8], w: u64, h: u64, f: Face) -> Skin {
+    let tr: f64 = 0.0
+    let tg: f64 = 0.0
+    let tb: f64 = 0.0
+    let used: f64 = 0.0
+    let seen: f64 = 0.0
+    let clip: f64 = 0.0
+    for a in areas() {
+        let x0 = std.f64.clamp(f.x + a[0] * f.size, 0.0, w.to_f64()).to_u64()
+        let x1 = std.f64.clamp(f.x + a[2] * f.size, 0.0, w.to_f64()).to_u64()
+        let y0 = std.f64.clamp(f.y + a[1] * f.size, 0.0, h.to_f64()).to_u64()
+        let y1 = std.f64.clamp(f.y + a[3] * f.size, 0.0, h.to_f64()).to_u64()
+        if x1 <= x0 || y1 <= y0 { continue }
+        // Middle brightness from a tally of the 256 levels of green.
+        let tally: Vec<u64> = Vec.with_capacity(256)
+        for _i in 0..256 {
+            tally.push(0)
+        }
+        let n: u64 = 0
+        for y in y0..y1 {
+            for x in x0..x1 {
+                tally[rgba[4 * (y * w + x) + 1].to_u64()] += 1
+                n += 1
+            }
+        }
+        let mid: u64 = 0
+        let run: u64 = 0
+        for i in 0..256 {
+            run += tally[i]
+            if 2 * run >= n {
+                mid = i
+                break
+            }
+        }
+        let lo = mid.to_f64() * 0.7
+        let hi = mid.to_f64() * 1.35 + 4.0
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let p = 4 * (y * w + x)
+                let r = rgba[p].to_f64()
+                let g = rgba[p + 1].to_f64()
+                let b = rgba[p + 2].to_f64()
+                if r > 250.0 || g > 250.0 || b > 250.0 {
+                    clip += 1.0
+                    continue
+                }
+                if g < lo || g > hi { continue }
+                tr += r
+                tg += g
+                tb += b
+                used += 1.0
+            }
+        }
+        seen += n.to_f64()
+    }
+    if used < 1.0 { return Skin { red: 0.0, green: 0.0, blue: 0.0, count: 0.0, share: 0.0, clipped: if seen > 0.0 { clip / seen } else { 0.0 } } }
+    Skin { red: tr / used, green: tg / used, blue: tb / used, count: used, share: used / seen, clipped: clip / seen }
+}
+
+/// What to tell the person about the picture: 0 fine, 1 too dark, 2 too bright, 3 too far.
+pub fn picture_advice(s: Skin, f: Face, short_side: f64) -> i32 {
+    if f.size < 0.3 * short_side { return 3 }
+    if s.clipped > 0.25 { return 2 }
+    if s.green < 25.0 { return 1 }
+    0
+}

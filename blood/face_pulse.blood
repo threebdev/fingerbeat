@@ -1,0 +1,267 @@
+namespace hr
+
+// Pulse from skin colour. Blood absorbs green light most, so each beat shifts the
+// colour of the skin by a fraction of a percent. Movement and lighting change
+// brightness much more, but they change red, green and blue together, so the
+// trick is to mix the three colours so that the shared part cancels.
+//
+// Two published mixes are used, and they have to agree before a number is shown:
+//   POS   (Wang, den Brinker, Stuijk, de Haan, 2017)
+//   CHROM (de Haan, Jeanne, 2013)
+
+pub struct FacePulse {
+    /// Rate from POS and from CHROM, in beats per minute.
+    pub pos_bpm: f64
+    pub chrom_bpm: f64
+    /// 0 to 1: how much of the 0.7 to 3.5 Hz signal sits at the pulse and its double.
+    pub pos_purity: f64
+    pub chrom_purity: f64
+    /// 0 to 1 for the signal bar. A window is `good` from two thirds up.
+    pub strength: f64
+    /// Both mixes are clean and agree on the rate.
+    pub good: bool
+    /// The beat finder run on the POS wave, for drawing it and marking beats.
+    pub beats: Reading
+}
+
+// A window counts when at least this much of the signal is pulse, and when the two
+// mixes agree within 4 beats per minute. Set on half of the UBFC-rPPG recordings
+// and checked on the other half. Lower values show more numbers and more wrong ones.
+const NEED_POS: f64 = 0.55
+const NEED_CHROM: f64 = 0.45
+const AGREE: f64 = 4.0
+
+// A heartbeat changes the mixed colour by roughly 0.03 to 0.3 percent. Far less is
+// rounding noise, far more is movement or a flickering lamp.
+const SMALLEST: f64 = 0.0001
+const LARGEST: f64 = 0.008
+
+const LO: f64 = 0.7
+const HI: f64 = 3.5
+
+priv fn spread(x: [f64], from: u64, len: u64) -> f64 {
+    let m: f64 = 0.0
+    for i in from..from + len {
+        m += x[i]
+    }
+    m = m / len.to_f64()
+    let v: f64 = 0.0
+    for i in from..from + len {
+        v += (x[i] - m) * (x[i] - m)
+    }
+    std.f64.sqrt(v / len.to_f64())
+}
+
+/// POS: slide a 1.6 second window along, scale each colour by its own average,
+/// project, and add the pieces up. More blood points up.
+pub fn pos(r: [f64], g: [f64], b: [f64], fs: f64) -> Vec<f64> {
+    let n = std.num.min(r.len(), std.num.min(g.len(), b.len()))
+    let out: Vec<f64> = []
+    for _i in 0..n {
+        out.push(0.0)
+    }
+    let l = (1.6 * fs).to_u64()
+    if n < l || l == 0 { return out }
+    let k = l.to_f64()
+    let s1: Vec<f64> = []
+    let s2: Vec<f64> = []
+    for _i in 0..l {
+        s1.push(0.0)
+        s2.push(0.0)
+    }
+    for at in 0..n - l + 1 {
+        let mr: f64 = 0.0
+        let mg: f64 = 0.0
+        let mb: f64 = 0.0
+        for i in at..at + l {
+            mr += r[i]
+            mg += g[i]
+            mb += b[i]
+        }
+        if mr <= 0.0 || mg <= 0.0 || mb <= 0.0 { continue }
+        for i in 0..l {
+            let rn = r[at + i] * k / mr
+            let gn = g[at + i] * k / mg
+            let bn = b[at + i] * k / mb
+            s1[i] = gn - bn
+            s2[i] = gn + bn - 2.0 * rn
+        }
+        let d = spread(s2.view_of(), 0, l)
+        let alpha = if d > 0.0 { spread(s1.view_of(), 0, l) / d } else { 0.0 }
+        let mean: f64 = 0.0
+        for i in 0..l {
+            s1[i] = s1[i] + alpha * s2[i]
+            mean += s1[i]
+        }
+        mean = mean / k
+        for i in 0..l {
+            out[at + i] += s1[i] - mean
+        }
+    }
+    out
+}
+
+/// CHROM: two colour differences, filtered to pulse speeds, balanced against each
+/// other in overlapping 1.6 second pieces.
+pub fn chrom(r: [f64], g: [f64], b: [f64], fs: f64) -> Vec<f64> {
+    let n = std.num.min(r.len(), std.num.min(g.len(), b.len()))
+    let out: Vec<f64> = []
+    let mr: f64 = 0.0
+    let mg: f64 = 0.0
+    let mb: f64 = 0.0
+    for i in 0..n {
+        out.push(0.0)
+        mr += r[i]
+        mg += g[i]
+        mb += b[i]
+    }
+    let l = 2 * (0.8 * fs).to_u64()
+    if n < l || l == 0 || mr <= 0.0 || mg <= 0.0 || mb <= 0.0 { return out }
+    let k = n.to_f64()
+    let x: Vec<f64> = []
+    let y: Vec<f64> = []
+    for i in 0..n {
+        let rn = r[i] * k / mr
+        let gn = g[i] * k / mg
+        let bn = b[i] * k / mb
+        x.push(3.0 * rn - 2.0 * gn)
+        y.push(1.5 * rn + gn - 1.5 * bn)
+    }
+    let xf = bandpass(x.view_of(), fs, LO, HI)
+    let yf = bandpass(y.view_of(), fs, LO, HI)
+    let at: u64 = 0
+    while at + l <= n {
+        let d = spread(yf.view_of(), at, l)
+        let alpha = if d > 0.0 { spread(xf.view_of(), at, l) / d } else { 0.0 }
+        for i in 0..l {
+            let (_s, c) = std.f64.sin_cos(std.f64.TAU * i.to_f64() / l.to_f64())
+            out[at + i] += (xf[at + i] - alpha * yf[at + i]) * 0.5 * (1.0 - c)
+        }
+        at += l / 2
+    }
+    out
+}
+
+/// Strongest rhythm between 42 and 210 per minute, and its purity (0 to 1).
+pub fn main_rhythm(x: [f64], fs: f64) -> (f64, f64) {
+    let n = x.len()
+    if n < 16 { return (0.0, 0.0) }
+    let secs = n.to_f64() / fs
+    let mean: f64 = 0.0
+    for v in x {
+        mean += v
+    }
+    mean = mean / n.to_f64()
+    let w: Vec<f64> = []
+    for i in 0..n {
+        let (_s, c) = std.f64.sin_cos(std.f64.TAU * (i.to_f64() + 0.5) / n.to_f64())
+        w.push((x[i] - mean) * 0.5 * (1.0 - c))
+    }
+    // Power at every half beat per minute.
+    let step = 0.5 / 60.0
+    let m = ((HI - LO) / step).to_u64() + 1
+    let p: Vec<f64> = []
+    let total: f64 = 0.0
+    let best: u64 = 0
+    for k in 0..m {
+        let (sn, cs) = std.f64.sin_cos(std.f64.TAU * (LO + k.to_f64() * step) / fs)
+        // Goertzel: one pass per frequency, no sines inside the loop.
+        let s1: f64 = 0.0
+        let s2: f64 = 0.0
+        for v in w {
+            let s0 = v + 2.0 * cs * s1 - s2
+            s2 = s1
+            s1 = s0
+        }
+        let re = s1 - cs * s2
+        let im = sn * s2
+        let e = re * re + im * im
+        p.push(e)
+        total += e
+        if e > p[best] {
+            best = k
+        }
+    }
+    if total <= 0.0 { return (0.0, 0.0) }
+    let f0 = LO + best.to_f64() * step
+    let wide = 1.5 / secs
+    let near: f64 = 0.0
+    for k in 0..m {
+        let f = LO + k.to_f64() * step
+        if std.f64.abs(f - f0) < wide || std.f64.abs(f - 2.0 * f0) < wide {
+            near += p[k]
+        }
+    }
+    // Parabola through the top for a finer reading.
+    let off: f64 = 0.0
+    if best > 0 && best + 1 < m {
+        let d = p[best - 1] - 2.0 * p[best] + p[best + 1]
+        if d < 0.0 {
+            off = std.f64.clamp(0.5 * (p[best - 1] - p[best + 1]) / d, -0.5, 0.5)
+        }
+    }
+    (60.0 * (f0 + off * step), near / total)
+}
+
+/// Everything about one window of skin colours (`times` in seconds, any rate).
+pub fn face_pulse(times: [f64], red: [f64], green: [f64], blue: [f64]) -> FacePulse {
+    let fs = 30.0
+    let r = resample(times, red, fs)
+    let g = resample(times, green, fs)
+    let b = resample(times, blue, fs)
+    let p = pos(r.view_of(), g.view_of(), b.view_of(), fs)
+    let c = chrom(r.view_of(), g.view_of(), b.view_of(), fs)
+    let pf = if p.len() > 3 { bandpass(p.view_of(), fs, LO, HI) } else { Vec.new<f64>() }
+    let (pb, pp) = main_rhythm(pf.view_of(), fs)
+    let (cb, cp) = main_rhythm(c.view_of(), fs)
+    // `estimate` expects more blood to mean less light, so hand it the wave upside down.
+    let t: Vec<f64> = []
+    let v: Vec<f64> = []
+    for i in 0..p.len() {
+        t.push(times[0] + i.to_f64() / fs)
+        v.push(-p[i])
+    }
+    let clean = std.f64.min(pp / NEED_POS, cp / NEED_CHROM)
+    let agree = std.f64.abs(pb - cb) <= AGREE
+    let size = if pf.len() > 0 { spread(pf.view_of(), 0, pf.len()) / (1.6 * fs) } else { 0.0 }
+    let likely = size >= SMALLEST && size <= LARGEST
+    let long = p.len().to_f64() >= 8.0 * fs - 1.0
+    let strength = std.f64.clamp(clean * if agree && likely { 1.0 } else { 0.5 } / 1.5, 0.0, 1.0)
+    FacePulse { pos_bpm: pb, chrom_bpm: cb, pos_purity: pp, chrom_purity: cp, strength, good: clean >= 1.0 && agree && likely && long, beats: estimate(t.view_of(), v.view_of()) }
+}
+
+/// The number to show for a face: the middle of the good readings from the last
+/// 5 seconds. Needs at least 4 of them, at least half of all readings, and all
+/// within 8 beats per minute of each other. Otherwise 0, which means show nothing.
+pub fn face_settle(times: [f64], bpms: [f64], goods: [f64], now: f64) -> f64 {
+    let n = std.num.min(times.len(), std.num.min(bpms.len(), goods.len()))
+    let keep: Vec<f64> = []
+    let seen: u64 = 0
+    let lo: f64 = 1.0e9
+    let hi: f64 = 0.0
+    for i in 0..n {
+        if now - times[i] > 5.0 { continue }
+        seen += 1
+        if goods[i] < 0.5 { continue }
+        keep.push(bpms[i])
+        lo = std.f64.min(lo, bpms[i])
+        hi = std.f64.max(hi, bpms[i])
+    }
+    if keep.len() < 4 || 2 * keep.len() < seen || hi - lo > 8.0 { return 0.0 }
+    median(keep.view_of())
+}
+
+/// How far the face wandered, in face widths, over the positions given.
+pub fn wander(xs: [f64], ys: [f64], sizes: [f64]) -> f64 {
+    let n = std.num.min(xs.len(), std.num.min(ys.len(), sizes.len()))
+    if n < 2 { return 0.0 }
+    let (x0, x1, y0, y1) = (xs[0], xs[0], ys[0], ys[0])
+    for i in 0..n {
+        x0 = std.f64.min(x0, xs[i])
+        x1 = std.f64.max(x1, xs[i])
+        y0 = std.f64.min(y0, ys[i])
+        y1 = std.f64.max(y1, ys[i])
+    }
+    let s = median(sizes)
+    if s > 0.0 { std.f64.max(x1 - x0, y1 - y0) / s } else { 0.0 }
+}

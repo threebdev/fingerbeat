@@ -1,4 +1,11 @@
+# python3 build.py template.html hr.wasm facefinder.bin site/index.html blood/core.blood [more .blood files to show]
 import base64, html, sys
-tpl = open(sys.argv[1]).read(); wasm = open(sys.argv[2], "rb").read(); src = open(sys.argv[3]).read()
-out = tpl.replace("__WASM_B64__", base64.b64encode(wasm).decode()).replace("__BLOOD_SRC__", html.escape(src)).replace("__WASM_KB__", str(round(len(wasm) / 1024)))
-open(sys.argv[4], "w").write(out); print(len(out))
+tpl, wasm, trees, out, *src = sys.argv[1:]
+b64 = lambda p: base64.b64encode(open(p, "rb").read()).decode()
+kb = round(len(open(wasm, "rb").read()) / 1024)
+page = open(tpl).read()
+for key, val in {"__WASM_B64__": b64(wasm), "__TREES_B64__": b64(trees), "__WASM_KB__": str(kb),
+                 "__BLOOD_SRC__": html.escape("\n".join(open(p).read() for p in src))}.items():
+    assert key in page, key
+    page = page.replace(key, val)
+open(out, "w").write(page); print(len(page))
